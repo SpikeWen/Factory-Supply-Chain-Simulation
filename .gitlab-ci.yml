@@ -1,25 +1,41 @@
-  stages:
-    - build
+stages:
+  - build
+  - test
+  - coverage
+
+variables:
+  GRADLE_USER_HOME: "$CI_PROJECT_DIR/.gradle"
+  DOCKER_BUILDKIT: "1"
+
+build:
+  tags:
+    - ece651
+  stage: build
+  script:
+    - docker build --build-arg LOCAL_USER_ID=$(id -u) --build-arg LOCAL_USER_NAME=$(whoami) --tag citest .
+
+test:
+  tags:
+    - ece651
+  stage: test
+  script:
+    - ./scripts/run-tests-in-docker.sh
+  coverage: '/TOTAL COVERAGE: \d+\%/'
+  artifacts:
+    when: always
+    paths:
+      - coverage/
+
+pages:
+  tags:
+    - ece651
+  stage: coverage
+  dependencies:
     - test
-
-  variables:
-    GRADLE_USER_HOME: "$CI_PROJECT_DIR/.gradle"
-
-  build:
-    tags:
-      - ece651
-    stage: build
-    script:
-      - ./gradlew build -x test
-
-  test:
-    tags:
-      - ece651
-    stage: test
-    script:
-      - ./gradlew test
-    artifacts:
-      when: always
-      paths:
-        - app/build/reports/tests/test/
-        - app/build/test-results/test/
+  script:
+    - rm -rf public
+    - mkdir -p public
+    - cp -r coverage/* public/
+  artifacts:
+    paths:
+      - public

@@ -1,0 +1,5 @@
+.git
+.gradle
+coverage
+public
+app/build
