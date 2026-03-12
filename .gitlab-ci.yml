@@ -1,11 +1,14 @@
+before_script:
+  - hostname
+  - whoami
+  - pwd
+  - ls -la
+  - docker --version
+
 stages:
   - build
   - test
   - coverage
-
-variables:
-  GRADLE_USER_HOME: "$CI_PROJECT_DIR/.gradle"
-  DOCKER_BUILDKIT: "1"
 
 build:
   tags:
