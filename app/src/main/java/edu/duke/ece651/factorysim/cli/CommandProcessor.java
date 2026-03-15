@@ -28,6 +28,72 @@ public class CommandProcessor {
    * @param line the command line string
    */
   public void execute(String line) {
-    System.out.println("Command received: " + line);
+    if (line == null) {
+      return;
+    }
+
+    String trimmed = line.trim();
+    if (trimmed.isEmpty()) {
+      return;
+    }
+
+    String[] parts = trimmed.split("\\s+");
+    String command = parts[0];
+
+    switch (command) {
+      case "request":
+        handleRequest(parts);
+        break;
+      case "step":
+        handleStep(parts);
+        break;
+      case "finish":
+        handleFinish(parts);
+        break;
+      default:
+        System.out.println("Invalid command");
+    }
+  }
+
+  /**
+   * Handles a request command.
+   *
+   * @param parts tokenized command line
+   */
+  private void handleRequest(String[] parts) {
+    if (parts.length != 3) {
+      System.out.println("Invalid request command");
+      return;
+    }
+    String resource = parts[1];
+    String factory = parts[2];
+    System.out.println("Request: " + resource + " from " + factory);
+  }
+
+  /**
+   * Handles a step command.
+   *
+   * @param parts tokenized command line
+   */
+  private void handleStep(String[] parts) {
+    if (parts.length != 2) {
+      System.out.println("Invalid step command");
+      return;
+    }
+    String steps = parts[1];
+    System.out.println("Step command: " + steps);
+  }
+
+  /**
+   * Handles a finish command.
+   *
+   * @param parts tokenized command line
+   */
+  private void handleFinish(String[] parts) {
+    if (parts.length != 1) {
+      System.out.println("Invalid finish command");
+      return;
+    }
+    System.out.println("Finish command");
   }
 }
