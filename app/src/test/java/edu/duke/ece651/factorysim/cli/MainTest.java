@@ -1,0 +1,18 @@
+package edu.duke.ece651.factorysim.cli;
+
+import java.io.ByteArrayInputStream;
+
+import org.junit.jupiter.api.Test;
+
+public class MainTest {
+  @Test
+  public void testMainRuns() {
+    String input =
+      "request iron factory1\n" +
+      "step 10\n" +
+      "finish\n";
+    System.setIn(new ByteArrayInputStream(input.getBytes()));
+    Main.main(new String[]{});
+  }
+
+}
