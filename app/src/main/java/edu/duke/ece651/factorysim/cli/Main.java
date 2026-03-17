@@ -1,4 +1,6 @@
 package edu.duke.ece651.factorysim.cli;
+import edu.duke.ece651.factorysim.simulation.Simulation;
+import edu.duke.ece651.factorysim.simulation.*;
 /**
  * Entry point for the factory simulation application.
  */
@@ -9,7 +11,25 @@ public class Main {
    * @param args command-line arguments
    */
   public static void main(String[] args) {
-    CommandProcessor processor = new CommandProcessor();
+    Simulation sim = new Simulation() {
+      @Override
+      public void request(String item, String buildingName) {
+        System.out.println("Request: " + item + " from " + buildingName);
+      }
+
+      @Override
+      public void step(int n) {
+        System.out.println("Step command: " + n);
+      }
+
+      @Override
+      public void finish() {
+        System.out.println("Finish command");
+      }
+    };
+
+    CommandProcessor processor = new CommandProcessor(sim);
     processor.run();
   }
-}
+ }
+

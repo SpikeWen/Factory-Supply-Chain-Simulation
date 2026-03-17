@@ -1,9 +1,14 @@
 package edu.duke.ece651.factorysim.cli;
 import java.util.Scanner;
+import edu.duke.ece651.factorysim.simulation.Simulation;
 /**
  * Processes command-line input for the factory simulation.
  */
 public class CommandProcessor {
+  private Simulation simulation;
+  public CommandProcessor(Simulation simulation) {
+    this.simulation = simulation;
+  }
    /**
    * Runs the command loop using standard input.
    */
@@ -67,7 +72,7 @@ public class CommandProcessor {
     }
     String resource = parts[1];
     String factory = parts[2];
-    System.out.println("Request: " + resource + " from " + factory);
+    simulation.request(resource, factory);
   }
 
   /**
@@ -80,8 +85,8 @@ public class CommandProcessor {
       System.out.println("Invalid step command");
       return;
     }
-    String steps = parts[1];
-    System.out.println("Step command: " + steps);
+    int n = Integer.parseInt(parts[1]);
+    simulation.step(n);
   }
 
   /**
@@ -94,6 +99,6 @@ public class CommandProcessor {
       System.out.println("Invalid finish command");
       return;
     }
-    System.out.println("Finish command");
+    simulation.finish();
   }
 }

@@ -1,5 +1,6 @@
 package edu.duke.ece651.factorysim.cli;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayOutputStream;
@@ -8,43 +9,61 @@ import java.util.Scanner;
 
 import org.junit.jupiter.api.Test;
 
+import edu.duke.ece651.factorysim.simulation.Simulation;
+
+class FakeSimulation implements Simulation {
+
+  public String lastAction = "";
+
+  @Override
+  public void request(String item, String buildingName) {
+    lastAction = "request " + item + " " + buildingName;
+  }
+
+  @Override
+  public void step(int n) {
+    lastAction = "step " + n;
+  }
+
+  @Override
+  public void finish() {
+    lastAction = "finish";
+  }
+}
+
 public class CommandProcessorTest {
   @Test
-  public void testExecuteRequest() {
-    CommandProcessor cp = new CommandProcessor();
-    ByteArrayOutputStream out = new ByteArrayOutputStream();
-    System.setOut(new PrintStream(out));
+  public void testRequestValid() {
+    FakeSimulation sim = new FakeSimulation();
+    CommandProcessor cp = new CommandProcessor(sim);
     cp.execute("request iron factory1");
-    assertTrue(out.toString().contains("Request: iron from factory1"));
+    assertEquals("request iron factory1", sim.lastAction);
   }
 
   @Test
-  public void testExecuteStep() {
-    CommandProcessor cp = new CommandProcessor();
-
-    ByteArrayOutputStream out = new ByteArrayOutputStream();
-    System.setOut(new PrintStream(out));
+  public void testStepValid() {
+    FakeSimulation sim = new FakeSimulation();
+    CommandProcessor cp = new CommandProcessor(sim);
 
     cp.execute("step 10");
 
-    assertTrue(out.toString().contains("Step command"));
+    assertEquals("step 10", sim.lastAction);
   }
 
   @Test
-  public void testExecuteFinish() {
-    CommandProcessor cp = new CommandProcessor();
-
-    ByteArrayOutputStream out = new ByteArrayOutputStream();
-    System.setOut(new PrintStream(out));
+  public void testFinishValid() {
+    FakeSimulation sim = new FakeSimulation();
+    CommandProcessor cp = new CommandProcessor(sim);
 
     cp.execute("finish");
 
-    assertTrue(out.toString().contains("Finish command"));
+    assertEquals("finish", sim.lastAction);
   }
 
   @Test
   public void testExecuteInvalid() {
-    CommandProcessor cp = new CommandProcessor();
+    FakeSimulation sim = new FakeSimulation();
+    CommandProcessor cp = new CommandProcessor(sim);
 
     ByteArrayOutputStream out = new ByteArrayOutputStream();
     System.setOut(new PrintStream(out));
@@ -56,49 +75,42 @@ public class CommandProcessorTest {
 
   @Test
   public void testExecuteBlankLine() {
-    CommandProcessor cp = new CommandProcessor();
+    FakeSimulation sim = new FakeSimulation();
+    CommandProcessor cp = new CommandProcessor(sim);
     cp.execute("   ");
   }
 
   @Test
   public void testRun() {
+    FakeSimulation sim = new FakeSimulation();
     String input = "finish\n";
     Scanner scanner = new Scanner(input);
 
-    CommandProcessor cp = new CommandProcessor();
-
-    ByteArrayOutputStream out = new ByteArrayOutputStream();
-    System.setOut(new PrintStream(out));
+    CommandProcessor cp = new CommandProcessor(sim);
 
     cp.run(scanner);
 
-    assertTrue(out.toString().contains("Finish command"));
+    assertEquals("finish", sim.lastAction);
   }
 
   @Test
   public void testExecuteNull() {
-    CommandProcessor cp = new CommandProcessor();
+    FakeSimulation sim = new FakeSimulation();
+    CommandProcessor cp = new CommandProcessor(sim);
     cp.execute(null);
   }
 
   @Test
   public void testExecuteEmptyLine() {
-    CommandProcessor cp = new CommandProcessor();
+    FakeSimulation sim = new FakeSimulation();
+    CommandProcessor cp = new CommandProcessor(sim);
     cp.execute("   ");
   }
 
   @Test
-  public void testRequestValid() {
-    CommandProcessor cp = new CommandProcessor();
-    ByteArrayOutputStream out = new ByteArrayOutputStream();
-    System.setOut(new PrintStream(out));
-    cp.execute("request iron factory1");
-    assertTrue(out.toString().contains("Request: iron from factory1"));
-  }
-
-  @Test
   public void testRequestInvalid() {
-    CommandProcessor cp = new CommandProcessor();
+    FakeSimulation sim = new FakeSimulation();
+    CommandProcessor cp = new CommandProcessor(sim);
     ByteArrayOutputStream out = new ByteArrayOutputStream();
     System.setOut(new PrintStream(out));
     cp.execute("request iron");
@@ -106,17 +118,9 @@ public class CommandProcessorTest {
   }
 
   @Test
-  public void testStepValid() {
-    CommandProcessor cp = new CommandProcessor();
-    ByteArrayOutputStream out = new ByteArrayOutputStream();
-    System.setOut(new PrintStream(out));
-    cp.execute("step 10");
-    assertTrue(out.toString().contains("Step command: 10"));
-  }
-
-  @Test
   public void testFinishInvalid() {
-    CommandProcessor cp = new CommandProcessor();
+    FakeSimulation sim = new FakeSimulation();
+    CommandProcessor cp = new CommandProcessor(sim);
     ByteArrayOutputStream out = new ByteArrayOutputStream();
     System.setOut(new PrintStream(out));
     cp.execute("finish extra");
@@ -125,7 +129,8 @@ public class CommandProcessorTest {
 
   @Test
   public void testStepInvalid() {
-    CommandProcessor cp = new CommandProcessor();
+    FakeSimulation sim = new FakeSimulation();
+    CommandProcessor cp = new CommandProcessor(sim);
     ByteArrayOutputStream out = new ByteArrayOutputStream();
     System.setOut(new PrintStream(out));
     cp.execute("step");
