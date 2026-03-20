@@ -5,14 +5,8 @@ import java.io.PrintStream;
 import java.util.Collections;
 
 /**
- * Represents a mine building in the factory simulation.
- *
- * <p>Mines produce raw resources with no required ingredients and never run out.
- * Each mine is associated with a single {@link Recipe} whose ingredients list
- * is empty ({@link Recipe#isRawResource()} returns {@code true}).
- *
- * <p>Mines have no source buildings.  When a production request arrives, the
- * mine simply enqueues the order – there are no sub-ingredient requests.
+ * A mine produces a single raw resource with no ingredients and never runs out.
+ * It has no source buildings; incoming requests are simply enqueued with no sub-requests.
  */
 public class Mine extends Building {
 
@@ -62,14 +56,7 @@ public class Mine extends Building {
 
     /**
      * {@inheritDoc}
-     *
-     * <p>Mine recipes have no ingredients, so this method only:
-     * <ol>
-     *   <li>Prints the {@code [ingredient assignment]} log line at verbosity &ge; 1
-     *       when {@code requester} is not {@code null}.</li>
-     *   <li>Creates an {@link Order} and appends it to the queue.</li>
-     * </ol>
-     * No recursive sub-requests are made.
+     * Logs the assignment at verbosity >= 1, enqueues the order, and makes no sub-requests.
      *
      * @throws IllegalArgumentException if {@code itemName} does not match this mine's recipe
      */

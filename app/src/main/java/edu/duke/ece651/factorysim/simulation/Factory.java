@@ -7,20 +7,9 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Represents a factory building in the factory simulation.
- *
- * <p>A factory produces items according to recipes defined by its {@link FactoryType}.
- * It operates on a demand-pull model: ingredients are requested only when a
- * production order arrives.
- *
- * <p>When {@link #processRequest} is called, the factory:
- * <ol>
- *   <li>Enqueues an {@link Order} for the requested item.</li>
- *   <li>Walks through the recipe's ingredients depth-first, selecting the best
- *       source building for each unit of each ingredient (fewest-queue-items
- *       policy, file-order tie-breaking) and recursively calling
- *       {@link Building#processRequest} on that source.</li>
- * </ol>
+ * A factory produces items defined by its {@link FactoryType} using a demand-pull model.
+ * On each request it enqueues an order, then depth-first requests each ingredient unit
+ * from the best source (fewest-queue-items, file-order tie-breaking).
  */
 public class Factory extends Building {
 
@@ -86,16 +75,8 @@ public class Factory extends Building {
 
     /**
      * {@inheritDoc}
-     *
-     * <p>Processes an incoming request by:
-     * <ol>
-     *   <li>Printing {@code [ingredient assignment]} at verbosity &ge; 1 (skipped when
-     *       {@code requester} is {@code null}, i.e., a top-level user request).</li>
-     *   <li>Enqueueing a new {@link Order}.</li>
-     *   <li>Iterating over recipe ingredients in declaration order.  For each unit
-     *       of each ingredient, selects the fewest-queue-items source and calls
-     *       {@link Building#processRequest} on it recursively (depth-first).</li>
-     * </ol>
+     * Logs the assignment at verbosity >= 1, enqueues the order, then depth-first
+     * requests each ingredient unit from the chosen source.
      *
      * @throws IllegalArgumentException if this factory cannot produce {@code itemName}
      */

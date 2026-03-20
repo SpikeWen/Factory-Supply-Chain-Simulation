@@ -9,11 +9,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * Unit tests for {@link Order}.
  */
 class OrderTest {
-
-    // ------------------------------------------------------------------
-    // Helpers
-    // ------------------------------------------------------------------
-
+//some helpers
     private static Map<String, Integer> noIngredients() {
         return new HashMap<>();
     }
@@ -30,11 +26,7 @@ class OrderTest {
         m.put(k2, v2);
         return m;
     }
-
-    // ------------------------------------------------------------------
-    // Constructor / basic getters
-    // ------------------------------------------------------------------
-
+    // Constructor
     @Test
     void testBasicGetters() {
         Order o = new Order(7, "door", null, noIngredients(), 10);
@@ -55,7 +47,6 @@ class OrderTest {
         assertFalse(o.getIngredients().containsKey("extra"),
                 "Order should store its own copy of ingredients");
     }
-
     @Test
     void testIngredientsAreImmutable() {
         Order o = new Order(0, "x", null, ingredients("a", 1), 1);
@@ -63,26 +54,19 @@ class OrderTest {
                 () -> o.getIngredients().put("b", 2));
     }
 
-    // ------------------------------------------------------------------
     // isUserRequested
-    // ------------------------------------------------------------------
-
     @Test
     void testIsUserRequested_true() {
         Order o = new Order(0, "iron", null, noIngredients(), 1);
         assertTrue(o.isUserRequested());
     }
-
-    // ------------------------------------------------------------------
     // isReady
-    // ------------------------------------------------------------------
 
     @Test
     void testIsReadyNoIngredients() {
         Order o = new Order(0, "iron", null, noIngredients(), 1);
         assertTrue(o.isReady(new HashMap<>()), "No-ingredient order should always be ready");
     }
-
     @Test
     void testIsReadyAllPresent() {
         Order o = new Order(1, "door", null, ingredients("wood", 1, "metal", 2), 10);
@@ -91,7 +75,6 @@ class OrderTest {
         storage.put("metal", 3);
         assertTrue(o.isReady(storage));
     }
-
     @Test
     void testIsReadyPartiallyPresent() {
         Order o = new Order(1, "door", null, ingredients("wood", 1, "metal", 2), 10);
@@ -100,16 +83,13 @@ class OrderTest {
         storage.put("metal", 1); // only 1 of 2 required
         assertFalse(o.isReady(storage));
     }
-
     @Test
     void testIsReadyNonePresent() {
         Order o = new Order(1, "door", null, ingredients("wood", 1), 10);
         assertFalse(o.isReady(new HashMap<>()));
     }
-
-    // ------------------------------------------------------------------
     // getMissingIngredients
-    // ------------------------------------------------------------------
+
 
     @Test
     void testGetMissingIngredientsNoneMissing() {
@@ -136,11 +116,7 @@ class OrderTest {
         Order o = new Order(0, "iron", null, noIngredients(), 1);
         assertTrue(o.getMissingIngredients(new HashMap<>()).isEmpty());
     }
-
-    // ------------------------------------------------------------------
-    // tick / startWorking
-    // ------------------------------------------------------------------
-
+    // tick/startWorking
     @Test
     void testTickBeforeStartDoesNothing() {
         Order o = new Order(0, "x", null, noIngredients(), 3);

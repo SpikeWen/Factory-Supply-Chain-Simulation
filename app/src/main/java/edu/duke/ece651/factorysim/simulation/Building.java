@@ -11,31 +11,14 @@ import java.util.Map;
 
 /**
  * Abstract base class for all runtime buildings in the factory simulation.
- *
- * <p>A building maintains:
- * <ul>
- *   <li>A FIFO queue of pending {@link Order}s.</li>
- *   <li>A storage map of completed items waiting to be consumed.</li>
- *   <li>A reference to the order currently being produced.</li>
- * </ul>
- *
- * <p>Concrete subclasses:
- * <ul>
- *   <li>{@link Mine}    – produces raw resources with no sub-ingredient requests.</li>
- *   <li>{@link Factory} – produces items from ingredients sourced from other buildings.</li>
- * </ul>
- *
- * <p>Each time step the simulation calls, in order:
- * <ol>
- *   <li>{@link #tickWork()} on every building to advance active production.</li>
- *   <li>Deliver completed items to requesters (managed by {@link ProductionSimulation}).</li>
- *   <li>{@link #tryStartWork(int, int, PrintStream)} on every building to begin new work.</li>
- * </ol>
+ * Each building holds a FIFO order queue, a storage map of delivered items,
+ * and a reference to the currently active order.
+ * Concrete subclasses: {@link Mine} (raw resources) and {@link Factory} (recipe-based).
+ * Each time step: {@link #tickWork()} advances production, completed items are delivered,
+ * then {@link #tryStartWork(int, int, PrintStream)} starts the next eligible order.
  */
 public abstract class Building {
-
-    /** The unique name of this building. */
-    protected final String name;
+    protected final String name;//which is unique
 
     /**
      * Source buildings in input-file order.  Order matters for tie-breaking
@@ -95,12 +78,10 @@ public abstract class Building {
     }
 
     /**
-     * Returns the total number of orders in this building's queue,
-     * including any order that is actively being worked on.
+     * Returns the total number of orders in this building's queue (active + waiting).
+     * Used by the fewest-queue-items source-selection policy.
      *
-     * <p>Used by the "fewest-queue-items" source-selection policy.
-     *
-     * @return total queue length (active + waiting)
+     * @return total queue length
      */
     public int getQueueSize() {
         return orderQueue.size();
@@ -124,24 +105,13 @@ public abstract class Building {
     public abstract Recipe getRecipeFor(String itemName);
 
     /**
-     * Processes an incoming production request for {@code itemName}.
-     *
-     * <p>Steps performed:
-     * <ol>
-     *   <li>Prints {@code [ingredient assignment]} (verbosity &ge; 1, only when
-     *       {@code requester} is not {@code null}).</li>
-     *   <li>Creates an {@link Order} and appends it to the queue.</li>
-     *   <li>Recursively requests each sub-ingredient from the best source
-     *       (depth-first, in recipe declaration order).
-     *       {@link Mine} subclasses skip this step.</li>
-     * </ol>
+     * Processes an incoming production request: logs the assignment (verbosity >= 1),
+     * enqueues an {@link Order}, and recursively requests sub-ingredients depth-first.
      *
      * @param itemName  the item to produce
-     * @param requester the building that needs the item, or {@code null} for
-     *                  a top-level user request
-     * @param counter   one-element mutable counter; {@code counter[0]} is the
-     *                  next order number to assign
-     * @param cycleNum  current simulation cycle (for log output)
+     * @param requester the building that needs the item, or {@code null} for a user request
+     * @param counter   one-element array holding the next order number to assign
+     * @param cycleNum  current simulation cycle
      * @param verbosity current verbosity level
      * @param out       output stream for log messages
      */
@@ -160,13 +130,8 @@ public abstract class Building {
     }
 
     /**
-     * Advances the active production order by one time step.
-     *
-     * <p>If the active order completes, it is removed from the queue and
-     * returned so the simulation can handle delivery and user notification.
-     *
-     * @return the completed {@link Order}, or {@code null} if idle or
-     *         still in progress
+     * Advances the active order by one time step.
+     * Returns the completed {@link Order} if it finishes this step, or {@code null} if idle/in-progress.
      */
     public Order tickWork() {
         if (currentWork == null) {
@@ -183,11 +148,8 @@ public abstract class Building {
     }
 
     /**
-     * Attempts to begin working on the next eligible order (FIFO policy).
-     *
-     * <p>Work starts only when the building is idle <em>and</em> the oldest
-     * order in the queue has all its ingredients in storage.
-     * When work begins, the required ingredients are consumed from storage.
+     * Starts work on the oldest queued order if the building is idle and
+     * all required ingredients are in storage. Consumes those ingredients on start.
      *
      * @param cycleNum  current simulation cycle
      * @param verbosity current verbosity level
@@ -215,13 +177,10 @@ public abstract class Building {
     }
 
     /**
-     * Returns descriptions of pending orders (excluding the active order) that
-     * are currently ready given the building's storage.
+     * Returns "N: itemName is ready" strings for all waiting (non-active) orders
+     * whose ingredients are currently in storage. Used for verbosity 1 output.
      *
-     * <p>Format: {@code "   <queueIndex>: <itemName> is ready"}.
-     * Used for verbosity 1 output after an ingredient is delivered.
-     *
-     * @return list of ready-order description strings (may be empty)
+     * @return list of ready-order descriptions (may be empty)
      */
     public List<String> getReadyOrderReports() {
         List<String> reports = new ArrayList<>();
@@ -236,13 +195,11 @@ public abstract class Building {
     }
 
     /**
-     * Selects the best source building for {@code ingredient} using the default
-     * "fewest-queue-items" policy.
-     *
-     * <p>Ties are broken by position in the sources list (earliest wins).
+     * Selects the source with the fewest queued orders that can produce {@code ingredient}.
+     * Ties broken by position in the sources list (earliest wins).
      *
      * @param ingredient the ingredient to source
-     * @return the selected source building, or {@code null} if none can produce it
+     * @return the selected source, or {@code null} if none can produce it
      */
     protected Building selectSource(String ingredient) {
         Building best = null;
