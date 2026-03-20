@@ -16,27 +16,27 @@ import static org.junit.jupiter.api.Assertions.*;
 /**
  * Unit tests for {@link Factory}.
  *
- * <p>The tests use a simple door-making scenario:
- * <pre>
+ * The tests use a simple door-making scenario:
+ * 
  *   iron mine  →  handle factory  →  door factory
- *   wood mine  ─────────────────────────────────────
- * </pre>
+ *   wood mine
+ * 
  * door requires: 1 wood, 1 handle (latency 12)
  * handle requires: 1 iron (latency 5)
  * wood / iron are raw resources (latency 1)
  */
 class FactoryTest {
 
-    // --- Recipes ---
+    //Recipes 
     private Recipe woodRecipe;
     private Recipe ironRecipe;
     private Recipe handleRecipe;
     private Recipe doorRecipe;
 
-    // --- Registry ---
+    //Registry 
     private Map<String, Recipe> registry;
 
-    // --- Buildings ---
+    // Buildings 
     private Mine woodMine;
     private Mine ironMine;
     private Factory handleFactory;
@@ -77,40 +77,29 @@ class FactoryTest {
         outBuf = new ByteArrayOutputStream();
         out = new PrintStream(outBuf);
     }
-
-    // ------------------------------------------------------------------
     // canProduce / getRecipeFor / getType
-    // ------------------------------------------------------------------
-
     @Test
     void testCanProduceKnownRecipe() {
         assertTrue(doorFactory.canProduce("door"));
     }
-
     @Test
     void testCanProduceUnknownRecipe() {
         assertFalse(doorFactory.canProduce("iron"));
     }
-
     @Test
     void testGetRecipeForKnown() {
         assertSame(doorRecipe, doorFactory.getRecipeFor("door"));
     }
-
     @Test
     void testGetRecipeForUnknown() {
         assertNull(doorFactory.getRecipeFor("iron"));
     }
-
     @Test
     void testGetType() {
         assertEquals("DoorType", doorFactory.getType().getName());
     }
 
-    // ------------------------------------------------------------------
     // processRequest – structure and order numbering
-    // ------------------------------------------------------------------
-
     @Test
     void testUserRequestCreatesCorrectNumberOfOrders() {
         int[] counter = {0};
@@ -172,10 +161,8 @@ class FactoryTest {
                 () -> doorFactory.processRequest("gold", null, counter, 0, 0, out));
     }
 
-    // ------------------------------------------------------------------
-    // Source selection – fewest-queue-items policy
-    // ------------------------------------------------------------------
-
+   
+    // Source selection，chhoose a shortest queue
     @Test
     void testSourceSelectionTieBreakByFileOrder() {
         // Two mines both with empty queues; woodMine is listed first → should win
@@ -221,11 +208,7 @@ class FactoryTest {
         assertEquals(1, woodMine.getQueueSize(),  "woodMine should still have only its pre-loaded request");
         assertEquals(1, woodMine2.getQueueSize(), "woodMine2 should have received the new wood request");
     }
-
-    // ------------------------------------------------------------------
     // tickWork / tryStartWork integration
-    // ------------------------------------------------------------------
-
     @Test
     void testFactoryStartsWhenIngredientsAvailable() {
         int[] counter = {0};
@@ -267,7 +250,6 @@ class FactoryTest {
         assertEquals(0, doorFactory.storage.getOrDefault("handle", 0),
                 "Handle should be consumed");
     }
-
     @Test
     void testTickWorkCompletesAfterLatency() {
         int[] counter = {0};

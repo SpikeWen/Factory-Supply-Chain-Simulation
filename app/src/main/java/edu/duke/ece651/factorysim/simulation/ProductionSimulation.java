@@ -7,20 +7,9 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Core runtime implementation of the factory simulation.
- *
- * <p>Implements {@link Simulation} so that it can be wired directly into
- * {@code CommandProcessor} without any changes to the CLI layer.
- *
- * <p>Responsibilities:
- * <ul>
- *   <li>Hold the ordered list of {@link Building}s (in JSON input-file order).</li>
- *   <li>Track the global order counter and the current cycle number.</li>
- *   <li>Drive each time-step: tick active work, deliver completed items, start
- *       new work.</li>
- *   <li>Report completions of user-requested orders and (optionally) verbose
- *       diagnostic output.</li>
- * </ul>
+ * Core runtime of the factory simulation. Holds buildings in JSON input-file order,
+ * tracks the global order counter and current cycle, and drives each time step:
+ * tick work, deliver completions, start new work.
  */
 public class ProductionSimulation implements Simulation {
 
@@ -73,14 +62,8 @@ public class ProductionSimulation implements Simulation {
     }
 
     /**
-     * Sets the verbosity level for simulation output.
-     *
-     * <p>Levels:
-     * <ul>
-     *   <li>0 – only user-order completions are printed.</li>
-     *   <li>1 – also prints ingredient assignments and deliveries.</li>
-     *   <li>2 – also prints source and recipe selection details.</li>
-     * </ul>
+     * Sets the verbosity level (0 = completions only, 1 = + assignments/deliveries,
+     * 2 = + selection details).
      *
      * @param level the verbosity level
      */
@@ -134,6 +117,11 @@ public class ProductionSimulation implements Simulation {
                 break;
             }
         }
+
+        // Per spec: buildings start work immediately when requested (cycle 0 start).
+        for (Building b : buildings) {
+            b.tryStartWork(currentCycle, verbosity, out);
+        }
     }
 
     /**
@@ -171,12 +159,8 @@ public class ProductionSimulation implements Simulation {
     // ------------------------------------------------------------------
 
     /**
-     * Executes one simulation time step:
-     * <ol>
-     *   <li>Tick all buildings' active work (advance latency counters).</li>
-     *   <li>For each completed order: deliver to requester or report to user.</li>
-     *   <li>Try to start new work on each building.</li>
-     * </ol>
+     * Executes one simulation time step: tick all buildings, deliver completions,
+     * then try to start new work on each building.
      */
     private void advanceCycle() {
         currentCycle++;
