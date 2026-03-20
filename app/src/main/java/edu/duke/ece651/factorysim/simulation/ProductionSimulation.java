@@ -1,6 +1,9 @@
 package edu.duke.ece651.factorysim.simulation;
 
 import edu.duke.ece651.factorysim.model.Recipe;
+import edu.duke.ece651.factorysim.model.Building;
+import edu.duke.ece651.factorysim.model.Order;
+import edu.duke.ece651.factorysim.model.Mine;
 import java.io.PrintStream;
 import java.util.ArrayList;
 import java.util.List;
@@ -111,7 +114,7 @@ public class ProductionSimulation implements Simulation {
         target.processRequest(item, null, orderCounter, currentCycle, verbosity, out);
 
         // Find the user order by its order number and register it as pending.
-        for (Order o : target.orderQueue) {
+        for (Order o : target.getOrderQueue()) {
             if (o.getOrderNum() == userOrderNum) {
                 pendingUserOrders.add(o);
                 break;

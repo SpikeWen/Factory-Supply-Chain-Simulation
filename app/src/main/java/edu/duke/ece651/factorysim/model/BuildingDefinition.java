@@ -1,6 +1,7 @@
 package edu.duke.ece651.factorysim.model;
 
 import java.util.List;
+import java.util.Objects;
 
 /**
  * Input-side building definition.
@@ -78,5 +79,35 @@ public final class BuildingDefinition {
      */
     public boolean isMine() {
         return mineOutput != null;
+    }
+
+    @Override
+    public boolean equals(Object obj) {
+        if (this == obj) {
+            return true;
+        }
+        if (obj == null || getClass() != obj.getClass()) {
+            return false;
+        }
+        BuildingDefinition other = (BuildingDefinition) obj;
+        return Objects.equals(name, other.name)
+                && Objects.equals(typeName, other.typeName)
+                && Objects.equals(mineOutput, other.mineOutput)
+                && Objects.equals(sources, other.sources);
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hash(name, typeName, mineOutput, sources);
+    }
+
+    @Override
+    public String toString() {
+        return "BuildingDefinition{"
+                + "name='" + name + '\''
+                + ", typeName='" + typeName + '\''
+                + ", mineOutput='" + mineOutput + '\''
+                + ", sources=" + sources
+                + '}';
     }
 }
