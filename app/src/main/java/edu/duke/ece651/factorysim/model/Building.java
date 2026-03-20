@@ -1,4 +1,4 @@
-package edu.duke.ece651.factorysim.simulation;
+package edu.duke.ece651.factorysim.model;
 
 import edu.duke.ece651.factorysim.model.Recipe;
 import java.io.PrintStream;
@@ -85,6 +85,15 @@ public abstract class Building {
      */
     public int getQueueSize() {
         return orderQueue.size();
+    }
+
+    /**
+     * Gets an unmodifiable view of the current order queue.
+     *
+     * @return the order queue
+     */
+    public List<Order> getOrderQueue() {
+        return Collections.unmodifiableList(orderQueue);
     }
 
     /**

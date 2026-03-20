@@ -1,4 +1,4 @@
-package edu.duke.ece651.factorysim.simulation;
+package edu.duke.ece651.factorysim.model;
 
 import java.util.Collections;
 import java.util.LinkedHashMap;
