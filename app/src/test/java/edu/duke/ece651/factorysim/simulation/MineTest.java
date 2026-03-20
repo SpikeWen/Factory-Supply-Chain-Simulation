@@ -28,39 +28,28 @@ class MineTest {
         out = new PrintStream(outBuf);
     }
 
-    // ------------------------------------------------------------------
     // canProduce / getRecipeFor / getRecipe
-    // ------------------------------------------------------------------
-
     @Test
     void testCanProduceMatchingItem() {
         assertTrue(ironMine.canProduce("iron"));
     }
-
     @Test
     void testCanProduceNonMatchingItem() {
         assertFalse(ironMine.canProduce("gold"));
     }
-
     @Test
     void testGetRecipeForMatchingItem() {
         assertSame(ironRecipe, ironMine.getRecipeFor("iron"));
     }
-
     @Test
     void testGetRecipeForNonMatchingItem() {
         assertNull(ironMine.getRecipeFor("gold"));
     }
-
     @Test
     void testGetRecipe() {
         assertSame(ironRecipe, ironMine.getRecipe());
     }
-
-    // ------------------------------------------------------------------
-    // processRequest – user request (requester == null)
-    // ------------------------------------------------------------------
-
+    // processRequest ,null means from user
     @Test
     void testProcessRequestUserNoOutput() {
         int[] counter = {0};
@@ -79,10 +68,7 @@ class MineTest {
 
         assertEquals(1, ironMine.getQueueSize());
     }
-
-    // ------------------------------------------------------------------
-    // processRequest – ingredient request (requester != null)
-    // ------------------------------------------------------------------
+    // processRequest – ingredient request ,requester != null
 
     @Test
     void testProcessRequestIngredientPrintsAssignment() {
@@ -117,11 +103,7 @@ class MineTest {
         assertThrows(IllegalArgumentException.class,
                 () -> ironMine.processRequest("gold", null, counter, 0, 0, out));
     }
-
-    // ------------------------------------------------------------------
     // tickWork / tryStartWork – single order
-    // ------------------------------------------------------------------
-
     @Test
     void testSingleOrderLifecycle() {
         int[] counter = {0};
@@ -160,10 +142,7 @@ class MineTest {
         assertNotNull(second);
         assertEquals(1, second.getOrderNum());
     }
-
-    // ------------------------------------------------------------------
     // receiveItem / storage
-    // ------------------------------------------------------------------
 
     @Test
     void testReceiveItem() {
@@ -173,10 +152,7 @@ class MineTest {
         assertEquals(5, ironMine.storage.getOrDefault("iron", 0));
     }
 
-    // ------------------------------------------------------------------
     // getReadyOrderReports
-    // ------------------------------------------------------------------
-
     @Test
     void testGetReadyOrderReportsEmpty() {
         assertTrue(ironMine.getReadyOrderReports().isEmpty());
@@ -193,10 +169,7 @@ class MineTest {
         assertTrue(reports.get(0).contains("is ready"));
     }
 
-    // ------------------------------------------------------------------
     // getName / getSources / getQueueSize
-    // ------------------------------------------------------------------
-
     @Test
     void testGetName() {
         assertEquals("iron mine", ironMine.getName());
@@ -210,5 +183,39 @@ class MineTest {
     @Test
     void testGetQueueSizeEmpty() {
         assertEquals(0, ironMine.getQueueSize());
+    }
+
+    @Test
+    void testTryStartWorkEmptyQueueDoesNothing() {
+        // queue is empty → early return, no crash
+        ironMine.tryStartWork(0, 0, out);
+        assertNull(ironMine.currentWork);
+    }
+
+    @Test
+    void testTryStartWorkAlreadyWorkingDoesNothing() {
+        int[] counter = {0};
+        ironMine.processRequest("iron", null, counter, 0, 0, out);
+        ironMine.tryStartWork(0, 0, out);
+        assertNotNull(ironMine.currentWork);
+
+        // call again while already working → early return, currentWork unchanged
+        Order previous = ironMine.currentWork;
+        ironMine.tryStartWork(1, 0, out);
+        assertSame(previous, ironMine.currentWork);
+    }
+
+    @Test
+    void testGetReadyOrderReportsSkipsActiveOrder() {
+        int[] counter = {0};
+        ironMine.processRequest("iron", null, counter, 0, 0, out); // order 0
+        ironMine.processRequest("iron", null, counter, 0, 0, out); // order 1
+        ironMine.tryStartWork(0, 0, out); // start order 0 → currentWork = order 0
+
+        List<String> reports = ironMine.getReadyOrderReports();
+        // order 0 is currentWork → skipped; order 1 (mine, no ingredients) → ready
+        assertEquals(1, reports.size());
+        assertTrue(reports.get(0).contains("1:"), "Report index should be 1 (queue position)");
+        assertTrue(reports.get(0).contains("is ready"));
     }
 }
