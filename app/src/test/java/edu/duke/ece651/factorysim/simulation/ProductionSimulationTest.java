@@ -2,6 +2,10 @@ package edu.duke.ece651.factorysim.simulation;
 
 import edu.duke.ece651.factorysim.model.FactoryType;
 import edu.duke.ece651.factorysim.model.Recipe;
+import edu.duke.ece651.factorysim.model.Building;
+import edu.duke.ece651.factorysim.model.Order;
+import edu.duke.ece651.factorysim.model.Mine;
+import edu.duke.ece651.factorysim.model.Factory;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import java.io.ByteArrayOutputStream;

@@ -45,6 +45,11 @@ tasks.named('test') {
     useJUnitPlatform()
 }
 
+tasks.named('run') {
+    workingDir = rootProject.projectDir
+}
+
+
 test {
     testLogging {
         showStandardStreams = true

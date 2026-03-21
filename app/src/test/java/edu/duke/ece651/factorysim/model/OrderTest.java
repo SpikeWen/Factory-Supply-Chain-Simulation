@@ -1,4 +1,4 @@
-package edu.duke.ece651.factorysim.simulation;
+package edu.duke.ece651.factorysim.model;
 
 import org.junit.jupiter.api.Test;
 import java.util.HashMap;
