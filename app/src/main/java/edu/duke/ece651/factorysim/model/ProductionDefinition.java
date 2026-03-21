@@ -1,6 +1,9 @@
 package edu.duke.ece651.factorysim.model;
 
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -43,6 +46,77 @@ public final class ProductionDefinition {
     public List<FactoryType> getFactoryTypes() {
         return factoryTypes;
     }
+
+  public Map<String, Recipe> buildRecipeRegistry() {
+    Map<String, Recipe> map = new HashMap<>();
+    for (Recipe r : recipes) {
+        map.put(r.getOutput(), r);
+    }
+    return map;
+}
+
+  public List<Building> buildBuildings(Map<String, Recipe> recipeRegistry) {
+    Map<String, Building> map = new HashMap<>();
+
+    for (BuildingDefinition bd : buildings) {
+        Building b;
+
+        if (bd.isFactory()) {
+            FactoryType type = null;
+            for (FactoryType ft : factoryTypes) {
+                if (ft.getName().equals(bd.getTypeName())) {
+                    type = ft;
+                    break;
+                }
+            }
+
+            if (type == null) {
+                throw new IllegalArgumentException("FactoryType not found: " + bd.getTypeName());
+            }
+
+            b = new Factory(
+                bd.getName(),
+                type,
+                new ArrayList<>(),
+                recipeRegistry
+            );
+
+        } else if (bd.isMine()) {
+            Recipe recipe = recipeRegistry.get(bd.getMineOutput());
+            if (recipe == null) {
+                throw new IllegalArgumentException("Recipe not found: " + bd.getMineOutput());
+            }
+
+            b = new Mine(
+                bd.getName(),
+                recipe
+            );
+
+        } else {
+            throw new IllegalArgumentException("Invalid building definition: " + bd.getName());
+        }
+
+        map.put(bd.getName(), b);
+    }
+
+    for (BuildingDefinition bd : buildings) {
+        Building b = map.get(bd.getName());
+
+        List<Building> sources = new ArrayList<>();
+        for (String srcName : bd.getSources()) {
+            Building src = map.get(srcName);
+            if (src == null) {
+                throw new IllegalArgumentException("Unknown source: " + srcName);
+            }
+            sources.add(src);
+        }
+
+        b.setSources(sources);
+    }
+
+    return new ArrayList<>(map.values());
+}
+ 
 
     /**
      * Gets the building definition list.

@@ -77,6 +77,11 @@ public abstract class Building {
         return Collections.unmodifiableList(sources);
     }
 
+    public void setSources(List<Building> newSources) {
+        this.sources.clear();
+        this.sources.addAll(newSources);
+    }
+
     /**
      * Returns the total number of orders in this building's queue (active + waiting).
      * Used by the fewest-queue-items source-selection policy.

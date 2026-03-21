@@ -26,6 +26,11 @@ public class Main {
       public void finish() {
         System.out.println("Finish command");
       }
+
+      @Override
+      public int getCurrentCycle() {
+        return 0;
+      }
     };
 
     CommandProcessor processor = new CommandProcessor(sim);

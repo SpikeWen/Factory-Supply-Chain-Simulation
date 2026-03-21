@@ -47,6 +47,7 @@ tasks.named('test') {
 
 tasks.named('run') {
     workingDir = rootProject.projectDir
+    standardInput = System.in
 }
 
 

@@ -139,7 +139,6 @@ public class ProductionSimulation implements Simulation {
         for (int i = 0; i < n; i++) {
             advanceCycle();
         }
-        out.print(currentCycle + "> ");
     }
 
     /**

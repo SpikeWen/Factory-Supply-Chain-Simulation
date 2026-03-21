@@ -29,6 +29,11 @@ class FakeSimulation implements Simulation {
   public void finish() {
     lastAction = "finish";
   }
+
+  @Override
+  public int getCurrentCycle() {
+    return 0;
+  }
 }
 
 public class CommandProcessorTest {
@@ -36,7 +41,7 @@ public class CommandProcessorTest {
   public void testRequestValid() {
     FakeSimulation sim = new FakeSimulation();
     CommandProcessor cp = new CommandProcessor(sim);
-    cp.execute("request iron factory1");
+    cp.execute("request 'iron' from 'factory1'");
     assertEquals("request iron factory1", sim.lastAction);
   }
 
@@ -55,8 +60,11 @@ public class CommandProcessorTest {
     FakeSimulation sim = new FakeSimulation();
     CommandProcessor cp = new CommandProcessor(sim);
 
-    cp.execute("finish");
-
+    try {
+      cp.execute("finish");
+    } catch (RuntimeException e) {
+   
+    }
     assertEquals("finish", sim.lastAction);
   }
 
@@ -88,9 +96,20 @@ public class CommandProcessorTest {
 
     CommandProcessor cp = new CommandProcessor(sim);
 
-    cp.run(scanner);
-
+    try {
+      cp.run(scanner);
+    } catch (RuntimeException e) {
+    
+    }
     assertEquals("finish", sim.lastAction);
+  }
+
+  @Test
+  public void testRunEmptyInput() {
+    FakeSimulation sim = new FakeSimulation();
+    Scanner scanner = new Scanner(""); 
+    CommandProcessor cp = new CommandProcessor(sim);
+    cp.run(scanner);
   }
 
   @Test

@@ -1,6 +1,8 @@
 package edu.duke.ece651.factorysim.cli;
 import java.util.Scanner;
 import edu.duke.ece651.factorysim.simulation.Simulation;
+import java.util.regex.Pattern;
+import java.util.regex.Matcher;
 /**
  * Processes command-line input for the factory simulation.
  */
@@ -22,7 +24,11 @@ public class CommandProcessor {
    * @param scanner the scanner providing command input
    */
   public void run(Scanner scanner) {
-    while (scanner.hasNextLine()) {
+    while (true) {
+      System.out.print(simulation.getCurrentCycle() + ">");
+      if (!scanner.hasNextLine()) {
+        break;
+      }
       String line = scanner.nextLine();
       execute(line);
     }
@@ -47,7 +53,7 @@ public class CommandProcessor {
 
     switch (command) {
       case "request":
-        handleRequest(parts);
+        handleRequest(trimmed);
         break;
       case "step":
         handleStep(parts);
@@ -65,7 +71,7 @@ public class CommandProcessor {
 
   private void printHelp() {
     System.out.println("Available commands:");
-    System.out.println("  request <resource> <factory>");
+    System.out.println("  request 'ITEM' from 'BUILDING'");
     System.out.println("  step <number>");
     System.out.println("  finish");
     System.out.println("  help");
@@ -76,14 +82,16 @@ public class CommandProcessor {
    *
    * @param parts tokenized command line
    */
-  private void handleRequest(String[] parts) {
-    if (parts.length != 3) {
-      System.out.println("Invalid request command. Usage: request <resource> <factory>");
+  private void handleRequest(String line) {
+    Pattern p = Pattern.compile("request '(.+)' from '(.+)'");
+    Matcher m = p.matcher(line);
+    if (!m.matches()) {
+      System.out.println("Invalid request command");
       return;
     }
-    String resource = parts[1];
-    String factory = parts[2];
-    simulation.request(resource, factory);
+    String item = m.group(1);
+    String building = m.group(2);
+    simulation.request(item, building);
   }
 
   /**
@@ -115,5 +123,7 @@ public class CommandProcessor {
       return;
     }
     simulation.finish();
+    System.out.println("Simulation completed at time-step " + simulation.getCurrentCycle());
+    throw new RuntimeException("Simulation finished");
   }
 }
