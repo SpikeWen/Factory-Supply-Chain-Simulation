@@ -24,4 +24,6 @@ public interface Simulation {
    * Runs the simulation until all user requests are completed.
    */
   void finish();
+
+  int getCurrentCycle();
 }
