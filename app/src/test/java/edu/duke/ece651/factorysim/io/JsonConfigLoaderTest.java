@@ -1,15 +1,20 @@
 package edu.duke.ece651.factorysim.io;
 
 import edu.duke.ece651.factorysim.model.ProductionDefinition;
+import edu.duke.ece651.factorysim.simulation.ProductionSimulation;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class JsonConfigLoaderTest {
     @TempDir
@@ -120,6 +125,87 @@ class JsonConfigLoaderTest {
 
         assertThrows(IllegalArgumentException.class,
                 () -> new JsonConfigLoader().load(jsonFile.toString()));
+    }
+
+    @Test
+    void test_loadSimulation() throws IOException {
+        Path jsonFile = writeJson(
+                "{\n"
+                + "  \"types\" : [\n"
+                + "    {\n"
+                + "      \"name\" : \"door\",\n"
+                + "      \"recipes\" : [\"door\"]\n"
+                + "    }\n"
+                + "  ],\n"
+                + "  \"buildings\" : [\n"
+                + "    {\n"
+                + "      \"name\" : \"D\",\n"
+                + "      \"type\" : \"door\",\n"
+                + "      \"sources\" : [\"W\"]\n"
+                + "    },\n"
+                + "    {\n"
+                + "      \"name\" : \"W\",\n"
+                + "      \"mine\" : \"wood\",\n"
+                + "      \"sources\" : []\n"
+                + "    }\n"
+                + "  ],\n"
+                + "  \"recipes\" : [\n"
+                + "    {\n"
+                + "      \"output\" : \"door\",\n"
+                + "      \"ingredients\" : {\n"
+                + "        \"wood\" : 1\n"
+                + "      },\n"
+                + "      \"latency\" : 2\n"
+                + "    },\n"
+                + "    {\n"
+                + "      \"output\" : \"wood\",\n"
+                + "      \"ingredients\" : {},\n"
+                + "      \"latency\" : 1\n"
+                + "    }\n"
+                + "  ]\n"
+                + "}\n");
+
+        ByteArrayOutputStream outBuf = new ByteArrayOutputStream();
+        PrintStream out = new PrintStream(outBuf);
+        ProductionSimulation simulation =
+                new JsonConfigLoader().loadSimulation(jsonFile.toString(), out);
+
+        assertNotNull(simulation);
+        simulation.request("door", "D");
+        simulation.finish();
+        assertTrue(outBuf.toString().contains("[order complete]"));
+        assertTrue(outBuf.toString().contains("door"));
+    }
+
+    @Test
+    void test_loadSimulation_unknownSource() throws IOException {
+        Path jsonFile = writeJson(
+                "{\n"
+                + "  \"types\" : [\n"
+                + "    {\n"
+                + "      \"name\" : \"door\",\n"
+                + "      \"recipes\" : [\"door\"]\n"
+                + "    }\n"
+                + "  ],\n"
+                + "  \"buildings\" : [\n"
+                + "    {\n"
+                + "      \"name\" : \"D\",\n"
+                + "      \"type\" : \"door\",\n"
+                + "      \"sources\" : [\"W\"]\n"
+                + "    }\n"
+                + "  ],\n"
+                + "  \"recipes\" : [\n"
+                + "    {\n"
+                + "      \"output\" : \"door\",\n"
+                + "      \"ingredients\" : {},\n"
+                + "      \"latency\" : 2\n"
+                + "    }\n"
+                + "  ]\n"
+                + "}\n");
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> new JsonConfigLoader().loadSimulation(jsonFile.toString(), System.out));
+        assertEquals("Unknown source building: W", exception.getMessage());
     }
 
     private Path writeJson(String content) throws IOException {
