@@ -102,6 +102,15 @@ public abstract class Building {
     }
 
     /**
+     * Adds one source building.
+     *
+     * @param source the source building
+     */
+    public void addSource(Building source) {
+        sources.add(source);
+    }
+
+    /**
      * Returns {@code true} if this building can produce the specified item.
      *
      * @param itemName the item to check

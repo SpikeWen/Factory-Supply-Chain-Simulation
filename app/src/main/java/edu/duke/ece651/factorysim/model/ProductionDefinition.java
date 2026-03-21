@@ -47,6 +47,12 @@ public final class ProductionDefinition {
         return factoryTypes;
     }
 
+  /**
+ * Builds a mapping from recipe output name to Recipe object.
+ * This allows fast lookup of recipes during simulation.
+ *
+ * @return a map from output name to Recipe
+ */
   public Map<String, Recipe> buildRecipeRegistry() {
     Map<String, Recipe> map = new HashMap<>();
     for (Recipe r : recipes) {
@@ -54,7 +60,14 @@ public final class ProductionDefinition {
     }
     return map;
 }
-
+/**
+ * Constructs all runtime Building objects from the input definitions.
+ * Uses a two-pass approach: first creates buildings without sources,
+ * then resolves and assigns source dependencies.
+ *
+ * @param recipeRegistry mapping from output name to Recipe
+ * @return list of constructed buildings
+ */
   public List<Building> buildBuildings(Map<String, Recipe> recipeRegistry) {
     Map<String, Building> map = new HashMap<>();
 

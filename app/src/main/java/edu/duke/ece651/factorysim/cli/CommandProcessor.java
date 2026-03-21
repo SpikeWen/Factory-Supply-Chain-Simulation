@@ -25,7 +25,6 @@ public class CommandProcessor {
    */
   public void run(Scanner scanner) {
     while (true) {
-      System.out.print(simulation.getCurrentCycle() + ">");
       if (!scanner.hasNextLine()) {
         break;
       }
@@ -80,7 +79,7 @@ public class CommandProcessor {
   /**
    * Handles a request command.
    *
-   * @param parts tokenized command line
+   * @param line tokenized command line
    */
   private void handleRequest(String line) {
     Pattern p = Pattern.compile("request '(.+)' from '(.+)'");
