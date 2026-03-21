@@ -55,9 +55,20 @@ public class CommandProcessor {
       case "finish":
         handleFinish(parts);
         break;
+      case "help":
+        printHelp();
+        break;
       default:
-        System.out.println("Invalid command");
+        System.out.println("Invalid command. Type 'help' for usage.");
     }
+  }
+
+  private void printHelp() {
+    System.out.println("Available commands:");
+    System.out.println("  request <resource> <factory>");
+    System.out.println("  step <number>");
+    System.out.println("  finish");
+    System.out.println("  help");
   }
 
   /**
@@ -67,7 +78,7 @@ public class CommandProcessor {
    */
   private void handleRequest(String[] parts) {
     if (parts.length != 3) {
-      System.out.println("Invalid request command");
+      System.out.println("Invalid request command. Usage: request <resource> <factory>");
       return;
     }
     String resource = parts[1];
@@ -82,11 +93,15 @@ public class CommandProcessor {
    */
   private void handleStep(String[] parts) {
     if (parts.length != 2) {
-      System.out.println("Invalid step command");
+      System.out.println("Invalid step command. Usage: step <number>");
       return;
     }
-    int n = Integer.parseInt(parts[1]);
-    simulation.step(n);
+    try {
+      int n = Integer.parseInt(parts[1]);
+      simulation.step(n);
+    } catch (NumberFormatException e) {
+      System.out.println("Invalid step command: must be a number");
+    }
   }
 
   /**

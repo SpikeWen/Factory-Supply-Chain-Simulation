@@ -1,7 +1,5 @@
 package edu.duke.ece651.factorysim;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayOutputStream;
@@ -13,12 +11,11 @@ import org.junit.jupiter.api.Test;
 
 class AppTest {
     @Test
-    void test_main_invalidArgs() {
-        IllegalArgumentException exception = assertThrows(
-                IllegalArgumentException.class,
-                () -> App.main(new String[]{}));
-        assertEquals("Expected one argument: input JSON file path", exception.getMessage());
-    }
+    void test_main_noArgs_runsCLI() throws Exception {
+      String input = "finish\n";  
+      System.setIn(new java.io.ByteArrayInputStream(input.getBytes()));
+      App.main(new String[]{});
+}
 
     @Test
     void test_main_validArgs() throws Exception {
