@@ -136,4 +136,24 @@ public class CommandProcessorTest {
     cp.execute("step");
     assertTrue(out.toString().contains("Invalid step command"));
   }
+
+  @Test
+  public void testHelpCommand() {
+    FakeSimulation sim = new FakeSimulation();
+    CommandProcessor cp = new CommandProcessor(sim);
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    System.setOut(new PrintStream(out));
+    cp.execute("help");
+    assertTrue(out.toString().contains("Available commands"));
+  }
+
+  @Test
+  public void testStepInvalidNumber() {
+    FakeSimulation sim = new FakeSimulation();
+    CommandProcessor cp = new CommandProcessor(sim);
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    System.setOut(new PrintStream(out));
+    cp.execute("step abc");
+    assertTrue(out.toString().contains("must be a number"));
+  }
 }
