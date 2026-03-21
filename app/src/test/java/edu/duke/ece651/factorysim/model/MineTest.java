@@ -183,6 +183,13 @@ class MineTest {
     }
 
     @Test
+    void testAddSource() {
+        Mine sourceMine = new Mine("source mine", new Recipe("coal", new HashMap<>(), 1));
+        ironMine.addSource(sourceMine);
+        assertEquals(List.of(sourceMine), ironMine.getSources());
+    }
+
+    @Test
     void testGetQueueSizeEmpty() {
         assertEquals(0, ironMine.getQueueSize());
     }
