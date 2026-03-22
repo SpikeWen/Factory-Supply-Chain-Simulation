@@ -51,12 +51,18 @@ class AppTest {
 
     @Test
     public void testMainThrowsOtherException() {
+        final boolean[] requestCalled = {false};
+        final boolean[] stepCalled = {false};
         Simulation sim = new Simulation() {
             @Override
-            public void request(String item, String buildingName) {}
+            public void request(String item, String buildingName) {
+                requestCalled[0] = true;
+            }
 
             @Override
-            public void step(int n) {}
+            public void step(int n) {
+                stepCalled[0] = true;
+            }
 
             @Override
             public void finish() {
@@ -69,13 +75,17 @@ class AppTest {
             }
         };
 
-        String input = "finish\n";
+        String input = "request 'iron' from 'M'\nstep 1\nfinish\n";
+        java.io.InputStream originalIn = System.in;
         System.setIn(new ByteArrayInputStream(input.getBytes()));
 
         try {
-            App.runApp(sim);
-        } catch (RuntimeException e) {
-            assertEquals("other error", e.getMessage());
+            RuntimeException exception = assertThrows(RuntimeException.class, () -> App.runApp(sim));
+            assertEquals("other error", exception.getMessage());
+            assertTrue(requestCalled[0]);
+            assertTrue(stepCalled[0]);
+        } finally {
+            System.setIn(originalIn);
         }
     }
 }

@@ -27,7 +27,7 @@ public class CommandProcessor {
    */
   public void run(Scanner scanner) {
     while (true) {
-      System.out.print(simulation.getCurrentCycle() + ">");
+      System.out.print(simulation.getCurrentCycle() + "> ");
       if (!scanner.hasNextLine()) {
         break;
       }
@@ -155,7 +155,6 @@ public class CommandProcessor {
       return;
     }
     simulation.finish();
-    System.out.println("Simulation completed at time-step " + simulation.getCurrentCycle());
     throw new RuntimeException("Simulation finished");
   }
 }
