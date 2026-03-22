@@ -113,11 +113,6 @@ class ProductionSimulationTest {
         assertEquals(3, sim.getCurrentCycle());
     }
 
-    @Test
-    void testStepPrintsNewPrompt() {
-        sim.step(2);
-        assertTrue(outBuf.toString().contains("2> "));
-    }
 
     @Test
     void testStepCompletesIronOrder() {

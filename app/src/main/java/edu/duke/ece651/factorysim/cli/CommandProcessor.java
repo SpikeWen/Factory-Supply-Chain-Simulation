@@ -1,8 +1,10 @@
 package edu.duke.ece651.factorysim.cli;
 import java.util.Scanner;
-import edu.duke.ece651.factorysim.simulation.Simulation;
-import java.util.regex.Pattern;
 import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+import edu.duke.ece651.factorysim.simulation.ProductionSimulation;
+import edu.duke.ece651.factorysim.simulation.Simulation;
 /**
  * Processes command-line input for the factory simulation.
  */
@@ -25,6 +27,7 @@ public class CommandProcessor {
    */
   public void run(Scanner scanner) {
     while (true) {
+      System.out.print(simulation.getCurrentCycle() + ">");
       if (!scanner.hasNextLine()) {
         break;
       }
@@ -63,6 +66,9 @@ public class CommandProcessor {
       case "help":
         printHelp();
         break;
+      case "verbose":
+        handleVerbose(parts);
+        break;
       default:
         System.out.println("Invalid command. Type 'help' for usage.");
     }
@@ -74,8 +80,35 @@ public class CommandProcessor {
     System.out.println("  step <number>");
     System.out.println("  finish");
     System.out.println("  help");
+    System.out.println("verbose <0|1|2>");
   }
 
+  /**
+ * Handles the "verbose" command.
+ * Sets the verbosity level of the simulation.
+ */
+  private void handleVerbose(String[] parts) {
+    if (parts.length != 2) {
+        System.out.println("Invalid verbose command");
+        return;
+    }
+
+    try {
+        int level = Integer.parseInt(parts[1]);
+
+        if (level < 0 || level > 2) {
+            System.out.println("Verbosity must be 0, 1, or 2");
+            return;
+        }
+
+        if (simulation instanceof ProductionSimulation) {
+            ((ProductionSimulation) simulation).setVerbosity(level);
+        }
+
+    } catch (NumberFormatException e) {
+        System.out.println("Verbosity must be a number");
+    }
+}
   /**
    * Handles a request command.
    *

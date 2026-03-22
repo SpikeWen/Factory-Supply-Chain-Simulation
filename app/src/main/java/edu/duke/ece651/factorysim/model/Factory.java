@@ -106,6 +106,11 @@ public class Factory extends Building {
             int quantity = entry.getValue();
             for (int i = 0; i < quantity; i++) {
                 Building source = selectSource(ingredient);
+                if (verbosity >= 2) {
+                  out.println("[selection]: " + ingredient
+                              + " from " + source.getName()
+                              + " to " + name);
+                }
                 // source is guaranteed non-null by input validation
                 source.processRequest(ingredient, this, counter, cycleNum, verbosity, out);
             }

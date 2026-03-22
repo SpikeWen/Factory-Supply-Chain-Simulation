@@ -1,17 +1,21 @@
 package edu.duke.ece651.factorysim.model;
 
-import edu.duke.ece651.factorysim.model.FactoryType;
-import edu.duke.ece651.factorysim.model.Recipe;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
-import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import static org.junit.jupiter.api.Assertions.*;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 /**
  * Unit tests for {@link Factory}.
@@ -268,4 +272,23 @@ class FactoryTest {
         assertNotNull(completed);
         assertEquals("door", completed.getItemName());
     }
+
+  @Test
+  public void testFactorySelectionPrint() {
+    Map<String, Integer> ing = new HashMap<>();
+    ing.put("iron", 1);
+    Recipe recipe = new Recipe("tool", ing, 1);
+    Map<String, Recipe> registry = new HashMap<>();
+    registry.put("tool", recipe);
+    FactoryType ft = new FactoryType("toolType", List.of("tool"));
+    Recipe mineRecipe = new Recipe("iron", new HashMap<>(), 1);
+    Mine mine = new Mine("M", mineRecipe);
+    Factory factory = new Factory("F", ft, List.of(mine), registry);
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    PrintStream ps = new PrintStream(out);
+    int[] counter = {0};
+    factory.processRequest("tool", null, counter, 0, 2, ps);
+    String output = out.toString();
+    assertTrue(output.contains("[selection]"));
+  }
 }
