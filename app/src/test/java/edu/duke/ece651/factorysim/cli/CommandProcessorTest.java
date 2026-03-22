@@ -5,10 +5,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.Scanner;
 
 import org.junit.jupiter.api.Test;
 
+import edu.duke.ece651.factorysim.simulation.ProductionSimulation;
 import edu.duke.ece651.factorysim.simulation.Simulation;
 
 class FakeSimulation implements Simulation {
@@ -174,5 +177,37 @@ public class CommandProcessorTest {
     System.setOut(new PrintStream(out));
     cp.execute("step abc");
     assertTrue(out.toString().contains("must be a number"));
+  }
+
+  @Test
+  public void testVerboseAllCases() {
+    Simulation sim = new FakeSimulation(); 
+    CommandProcessor cp = new CommandProcessor(sim);
+
+    PrintStream originalOut = System.out;
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    System.setOut(new PrintStream(out));
+    cp.execute("verbose 1");
+    cp.execute("verbose");
+    cp.execute("verbose abc");
+    cp.execute("verbose 5");
+    System.setOut(originalOut);
+    String output = out.toString();
+    assertTrue(output.contains("Invalid verbose command"));
+    assertTrue(output.contains("must be a number"));
+    assertTrue(output.contains("must be 0, 1, or 2"));
+  }
+
+  @Test
+  public void testVerboseWithProductionSimulation() {
+    ProductionSimulation sim = new ProductionSimulation(
+        new ArrayList<>(),
+        new HashMap<>(),
+        System.out
+    );
+
+    CommandProcessor cp = new CommandProcessor(sim);
+    cp.execute("verbose 2");
+    assertEquals(2, sim.getVerbosity());
   }
 }

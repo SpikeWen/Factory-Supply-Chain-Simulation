@@ -7,7 +7,6 @@ import edu.duke.ece651.factorysim.simulation.Simulation;
 public class App {
   public static void runApp(Simulation sim) {
     System.out.println("I am running!");
-    System.out.print(sim.getCurrentCycle() + "> ");
     CommandProcessor cp = new CommandProcessor(sim);
     try {
       cp.run();
