@@ -120,11 +120,7 @@ public class ProductionSimulation implements Simulation {
                 break;
             }
         }
-
-        // Per spec: buildings start work immediately when requested (cycle 0 start).
-        for (Building b : buildings) {
-            b.tryStartWork(currentCycle, verbosity, out);
-        }
+          
     }
 
     /**
@@ -166,8 +162,8 @@ public class ProductionSimulation implements Simulation {
      * then try to start new work on each building.
      */
     private void advanceCycle() {
-        currentCycle++;
 
+        currentCycle++;
         // Phase 1: tick and collect completions (in input-file order)
         List<CompletedWork> completions = new ArrayList<>();
         for (Building b : buildings) {
@@ -205,9 +201,9 @@ public class ProductionSimulation implements Simulation {
         }
 
         // Phase 3: try to start work on the next ready order
-        for (Building b : buildings) {
-            b.tryStartWork(currentCycle, verbosity, out);
-        }
+         for (Building b : buildings) {
+                    b.tryStartWork(currentCycle, verbosity, out);
+                }
     }
 
     /**

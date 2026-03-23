@@ -125,8 +125,8 @@ public class Order {
      * Should only be called once per order.
      */
     public void startWorking() {
-        this.working = true;
-    }
+    this.working = true;
+}
 
     /**
      * Advances production by one time step.
@@ -135,12 +135,13 @@ public class Order {
      *         reached 0); {@code false} if not yet started or still in progress
      */
     public boolean tick() {
-        if (!working) {
-            return false;
-        }
-        remainingLatency--;
-        return remainingLatency <= 0;
+    if (!working) {
+        return false;
     }
+
+    remainingLatency--;
+    return remainingLatency <= 0;
+}
 
     /**
      * Checks whether all ingredients required by this order are present in the
