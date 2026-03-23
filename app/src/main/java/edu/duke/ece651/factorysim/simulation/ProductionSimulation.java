@@ -120,7 +120,9 @@ public class ProductionSimulation implements Simulation {
                 break;
             }
         }
-          
+         for (Building b : buildings) {
+                      b.tryStartWork(currentCycle, verbosity, out);
+                  }  
     }
 
     /**
