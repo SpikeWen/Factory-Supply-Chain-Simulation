@@ -156,11 +156,7 @@ public class ProductionSimulation implements Simulation {
         }
         out.println("Simulation completed at time-step " + currentCycle);
     }
-
-    // ------------------------------------------------------------------
-    // Internal helpers
-    // ------------------------------------------------------------------
-
+//some helpers
     /**
      * Executes one simulation time step: tick all buildings, deliver completions,
      * then try to start new work on each building.
