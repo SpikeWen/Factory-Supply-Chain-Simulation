@@ -289,6 +289,26 @@ class FactoryTest {
     int[] counter = {0};
     factory.processRequest("tool", null, counter, 0, 2, ps);
     String output = out.toString();
-    assertTrue(output.contains("[selection]"));
+    assertTrue(output.contains("[source selection]"));
+  }
+
+  @Test
+  public void testFactorySelectionSourceFilter() {
+    Map<String, Integer> ing = new HashMap<>();
+    ing.put("iron", 1);
+    Recipe recipe = new Recipe("tool", ing, 1);
+    Map<String, Recipe> registry = new HashMap<>();
+    registry.put("tool", recipe);
+    FactoryType ft = new FactoryType("toolType", List.of("tool"));
+    Mine mineIron = new Mine("MI", new Recipe("iron", new HashMap<>(), 1));
+    Mine mineWood = new Mine("MW", new Recipe("wood", new HashMap<>(), 1));
+    Factory factory = new Factory("F", ft, List.of(mineIron, mineWood), registry);
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    PrintStream ps = new PrintStream(out);
+    int[] counter = {0};
+    factory.processRequest("tool", null, counter, 0, 2, ps);
+    String output = out.toString();
+    assertTrue(output.contains("MI:0"));
+    assertFalse(output.contains("MW:"));
   }
 }

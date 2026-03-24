@@ -100,19 +100,33 @@ public class Factory extends Building {
                 recipe.getIngredients(), recipe.getLatency());
         orderQueue.add(order);
 
+        if (verbosity >= 2) {
+            out.println("[source selection]: " + name + " (qlen) has request for "
+                    + itemName + " on " + cycleNum);
+        }
+
         // Depth-first: request each unit of each ingredient from the best source
+        int ingredientIdx = 0;
         for (Map.Entry<String, Integer> entry : recipe.getIngredients().entrySet()) {
             String ingredient = entry.getKey();
             int quantity = entry.getValue();
             for (int i = 0; i < quantity; i++) {
+                if (verbosity >= 2) {
+                    out.println("[" + name + ":" + itemName + ":" + ingredientIdx
+                            + "] For ingredient " + ingredient);
+                    for (Building src : sources) {
+                        if (src.canProduce(ingredient)) {
+                            out.println(src.getName() + ":" + src.getQueueSize());
+                        }
+                    }
+                }
                 Building source = selectSource(ingredient);
                 if (verbosity >= 2) {
-                  out.println("[selection]: " + ingredient
-                              + " from " + source.getName()
-                              + " to " + name);
+                    out.println("Selecting " + source.getName());
                 }
                 // source is guaranteed non-null by input validation
                 source.processRequest(ingredient, this, counter, cycleNum, verbosity, out);
+                ingredientIdx++;
             }
         }
     }

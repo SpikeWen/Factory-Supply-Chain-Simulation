@@ -128,7 +128,7 @@ public abstract class Building {
     public abstract Recipe getRecipeFor(String itemName);
 
     /**
-     * Processes an incoming production request: logs the assignment (verbosity >= 1),
+     * log printing when verbosity >=1(verbose=2)
      * enqueues an {@link Order}, and recursively requests sub-ingredients depth-first.
      *
      * @param itemName  the item to produce
@@ -173,6 +173,7 @@ public abstract class Building {
     /**
      * Starts work on the oldest queued order if the building is idle and
      * all required ingredients are in storage. Consumes those ingredients on start.
+     * At verbosity>= 2 prints recipe selection details before starting.
      *
      * @param cycleNum  current simulation cycle
      * @param verbosity current verbosity level
@@ -182,8 +183,26 @@ public abstract class Building {
         if (currentWork != null || orderQueue.isEmpty()) {
             return;
         }
+
+        if (verbosity >= 2) {
+            out.println("[recipe selection]: " + name + " has fifo on cycle " + cycleNum);
+            int idx = 0;
+            for (Order o : orderQueue) {
+                if (o.isReady(storage)) {
+                    out.println(idx + ": is ready");
+                } else {
+                    out.println(idx + ": is not ready, waiting on {"
+                            + formatMissingIngredients(o) + "}");
+                }
+                idx++;
+            }
+        }
+
         Order front = orderQueue.peekFirst();
         if (front != null && front.isReady(storage)) {
+            if (verbosity >= 2) {
+                out.println("Selecting 0");
+            }
             currentWork = front;
             currentWork.startWorking();
             for (Map.Entry<String, Integer> entry : currentWork.getIngredients().entrySet()) {
@@ -200,7 +219,34 @@ public abstract class Building {
     }
 
     /**
-     * Returns "N: itemName is ready" strings for all waiting (non-active) orders
+     * Formats the missing ingredients of an order relative to this building's current
+     * storage. Used for verbosity 2 recipe selection output.
+     * Single missing units are printed as "name"; multiple as "Nx name".
+     *
+     * @param order the order to inspect
+     * @return comma-separated list of missing ingredient descriptions
+     */
+    private String formatMissingIngredients(Order order) {
+        Map<String, Integer> missing = order.getMissingIngredients(storage);
+        StringBuilder sb = new StringBuilder();
+        boolean first = true;
+        for (Map.Entry<String, Integer> entry : missing.entrySet()) {
+            if (!first) {
+                sb.append(", ");
+            }
+            first = false;
+            int count = entry.getValue();
+            if (count == 1) {
+                sb.append(entry.getKey());
+            } else {
+                sb.append(count).append("x ").append(entry.getKey());
+            }
+        }
+        return sb.toString();
+    }
+
+    /**
+     * Print out: "N: itemName is ready" 
      * whose ingredients are currently in storage. Used for verbosity 1 output.
      *
      * @return list of ready-order descriptions (may be empty)
