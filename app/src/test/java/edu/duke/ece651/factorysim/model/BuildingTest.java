@@ -1,0 +1,89 @@
+package edu.duke.ece651.factorysim.model;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import org.junit.jupiter.api.Test;
+
+public class BuildingTest {
+  @Test
+  public void testSetSources() {
+    Recipe r = new Recipe("iron", Map.of(), 1);
+    Building b1 = new Mine("M1", r);
+    Building b2 = new Mine("M2", r);
+
+    List<Building> sources = new ArrayList<>();
+    sources.add(b2);
+    b1.setSources(sources);
+
+    assertEquals(1, b1.getSources().size());
+    assertEquals("M2", b1.getSources().get(0).getName());
+  }
+
+  @Test
+  public void testTryStartWorkVerbosity2Ready() {
+    Recipe r = new Recipe("iron", Map.of(), 1);
+    Mine mine = new Mine("M", r);
+    ByteArrayOutputStream buf = new ByteArrayOutputStream();
+    PrintStream ps = new PrintStream(buf);
+    int[] counter = {0};
+    mine.processRequest("iron", null, counter, 0, 0, ps);
+    mine.tryStartWork(0, 2, ps);
+    String out = buf.toString();
+    assertTrue(out.contains("[recipe selection]: M has fifo on cycle 0"));
+    assertTrue(out.contains("0: is ready"));
+    assertTrue(out.contains("Selecting 0"));
+  }
+
+  @Test
+  public void testTryStartWorkVerbosity2NotReady() {
+    Recipe mr = new Recipe("iron", Map.of(), 1);
+    Mine mine = new Mine("M", mr);
+    Map<String, Integer> ing = new HashMap<>();
+    ing.put("iron", 1);
+    Recipe fr = new Recipe("tool", ing, 1);
+    Map<String, Recipe> reg = new HashMap<>();
+    reg.put("tool", fr);
+    FactoryType ft = new FactoryType("T", List.of("tool"));
+    Factory factory = new Factory("F", ft, List.of(mine), reg);
+    ByteArrayOutputStream buf = new ByteArrayOutputStream();
+    PrintStream ps = new PrintStream(buf);
+    int[] counter = {0};
+    factory.processRequest("tool", null, counter, 0, 0, ps);
+    factory.tryStartWork(0, 2, ps);
+    String out = buf.toString();
+    assertTrue(out.contains("is not ready, waiting on {iron}"));
+  }
+
+  @Test
+  public void testTryStartWorkVerbosity2MultiMissing() {
+    Recipe mr1 = new Recipe("iron", Map.of(), 1);
+    Recipe mr2 = new Recipe("wood", Map.of(), 1);
+    Mine mine1 = new Mine("M1", mr1);
+    Mine mine2 = new Mine("M2", mr2);
+    Map<String, Integer> ing = new LinkedHashMap<>();
+    ing.put("iron", 2);
+    ing.put("wood", 1);
+    Recipe fr = new Recipe("combo", ing, 1);
+    Map<String, Recipe> reg = new HashMap<>();
+    reg.put("combo", fr);
+    FactoryType ft = new FactoryType("T", List.of("combo"));
+    Factory factory = new Factory("F", ft, List.of(mine1, mine2), reg);
+    ByteArrayOutputStream buf = new ByteArrayOutputStream();
+    PrintStream ps = new PrintStream(buf);
+    int[] counter = {0};
+    factory.processRequest("combo", null, counter, 0, 0, ps);
+    factory.tryStartWork(0, 2, ps);
+    String out = buf.toString();
+    assertTrue(out.contains("2x iron, wood"));
+  }
+
+}

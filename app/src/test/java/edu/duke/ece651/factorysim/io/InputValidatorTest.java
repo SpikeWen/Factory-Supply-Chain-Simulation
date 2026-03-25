@@ -1,0 +1,504 @@
+package edu.duke.ece651.factorysim.io;
+
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+import edu.duke.ece651.factorysim.model.BuildingDefinition;
+import edu.duke.ece651.factorysim.model.FactoryType;
+import edu.duke.ece651.factorysim.model.ProductionDefinition;
+import edu.duke.ece651.factorysim.model.Recipe;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+
+class InputValidatorTest {
+    private final InputValidator validator = new InputValidator();
+
+    @Test
+    void test_validate_validDefinition() {
+        assertDoesNotThrow(() -> validator.validate(makeValidDefinition()));
+    }
+
+    @Test
+    void test_validate_nullDefinition() {
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> validator.validate(null));
+        assertEquals("Missing required field: definition", exception.getMessage());
+    }
+
+    @Test
+    void test_validate_nullRecipeList() {
+        ProductionDefinition definition = new ProductionDefinition(null, List.of(), List.of());
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> validator.validate(definition));
+        assertEquals("Missing required field: recipes", exception.getMessage());
+    }
+
+    @Test
+    void test_validate_nullRecipe() {
+        List<Recipe> recipes = new ArrayList<>();
+        recipes.add(null);
+        ProductionDefinition definition =
+                new ProductionDefinition(recipes, List.of(), List.of());
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> validator.validate(definition));
+        assertEquals("Missing required field: recipe", exception.getMessage());
+    }
+
+    @Test
+    void test_validate_duplicateRecipeName() {
+        Recipe recipeOne = new Recipe("wood", new HashMap<>(), 1);
+        Recipe recipeTwo = new Recipe("wood", new HashMap<>(), 2);
+        ProductionDefinition definition = new ProductionDefinition(
+                List.of(recipeOne, recipeTwo),
+                List.of(),
+                List.of());
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> validator.validate(definition));
+        assertEquals("Duplicate recipe name: wood", exception.getMessage());
+    }
+
+    @Test
+    void test_validate_nullRecipeName() {
+        Recipe recipe = new Recipe(null, new HashMap<>(), 1);
+        ProductionDefinition definition = new ProductionDefinition(List.of(recipe), List.of(), List.of());
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> validator.validate(definition));
+        assertEquals("Missing required field: recipe name", exception.getMessage());
+    }
+
+    @Test
+    void test_validate_recipeNameContainsApostrophe() {
+        Recipe recipe = new Recipe("wo'od", new HashMap<>(), 1);
+        ProductionDefinition definition = new ProductionDefinition(List.of(recipe), List.of(), List.of());
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> validator.validate(definition));
+        assertEquals("recipe name may not contain apostrophes: wo'od", exception.getMessage());
+    }
+
+    @Test
+    void test_validate_nullFactoryTypeList() {
+        ProductionDefinition definition = new ProductionDefinition(List.of(), null, List.of());
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> validator.validate(definition));
+        assertEquals("Missing required field: factoryTypes", exception.getMessage());
+    }
+
+    @Test
+    void test_validate_nullFactoryType() {
+        List<FactoryType> factoryTypes = new ArrayList<>();
+        factoryTypes.add(null);
+        ProductionDefinition definition =
+                new ProductionDefinition(List.of(), factoryTypes, List.of());
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> validator.validate(definition));
+        assertEquals("Missing required field: factoryType", exception.getMessage());
+    }
+
+    @Test
+    void test_validate_duplicateFactoryTypeName() {
+        FactoryType typeOne = new FactoryType("door", List.of("door"));
+        FactoryType typeTwo = new FactoryType("door", List.of("handle"));
+        ProductionDefinition definition = new ProductionDefinition(
+                List.of(),
+                List.of(typeOne, typeTwo),
+                List.of());
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> validator.validate(definition));
+        assertEquals("Duplicate factory type name: door", exception.getMessage());
+    }
+
+    @Test
+    void test_validate_nullFactoryTypeName() {
+        FactoryType factoryType = new FactoryType(null, List.of("door"));
+        ProductionDefinition definition = new ProductionDefinition(List.of(), List.of(factoryType), List.of());
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> validator.validate(definition));
+        assertEquals("Missing required field: factory type name", exception.getMessage());
+    }
+
+    @Test
+    void test_validate_factoryTypeNameContainsApostrophe() {
+        FactoryType factoryType = new FactoryType("do'or", List.of("door"));
+        ProductionDefinition definition = new ProductionDefinition(
+                List.of(new Recipe("door", makeIngredients("wood", 1), 1), new Recipe("wood", new HashMap<>(), 1)),
+                List.of(factoryType),
+                List.of());
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> validator.validate(definition));
+        assertEquals("factory type name may not contain apostrophes: do'or", exception.getMessage());
+    }
+
+    @Test
+    void test_validate_nullBuildingList() {
+        ProductionDefinition definition = new ProductionDefinition(List.of(), List.of(), null);
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> validator.validate(definition));
+        assertEquals("Missing required field: buildings", exception.getMessage());
+    }
+
+    @Test
+    void test_validate_nullBuilding() {
+        List<BuildingDefinition> buildings = new ArrayList<>();
+        buildings.add(null);
+        ProductionDefinition definition =
+                new ProductionDefinition(List.of(), List.of(), buildings);
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> validator.validate(definition));
+        assertEquals("Missing required field: building", exception.getMessage());
+    }
+
+    @Test
+    void test_validate_duplicateBuildingName() {
+        BuildingDefinition buildingOne = new BuildingDefinition("D", "door", null, List.of());
+        BuildingDefinition buildingTwo = new BuildingDefinition("D", null, "wood", List.of());
+        ProductionDefinition definition = new ProductionDefinition(
+                List.of(),
+                List.of(),
+                List.of(buildingOne, buildingTwo));
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> validator.validate(definition));
+        assertEquals("Duplicate building name: D", exception.getMessage());
+    }
+
+    @Test
+    void test_validate_nullBuildingName() {
+        BuildingDefinition building = new BuildingDefinition(null, "door", null, List.of());
+        ProductionDefinition definition = new ProductionDefinition(List.of(), List.of(), List.of(building));
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> validator.validate(definition));
+        assertEquals("Missing required field: building name", exception.getMessage());
+    }
+
+    @Test
+    void test_validate_buildingNameContainsApostrophe() {
+        BuildingDefinition building = new BuildingDefinition("D'", "door", null, List.of());
+        ProductionDefinition definition = new ProductionDefinition(
+                List.of(new Recipe("door", makeIngredients("wood", 1), 1), new Recipe("wood", new HashMap<>(), 1)),
+                List.of(new FactoryType("door", List.of("door"))),
+                List.of(building, new BuildingDefinition("W", null, "wood", List.of())));
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> validator.validate(definition));
+        assertEquals("building name may not contain apostrophes: D'", exception.getMessage());
+    }
+
+    @Test
+    void test_validate_buildingHasBothTypeAndMine() {
+        BuildingDefinition building = new BuildingDefinition("D", "door", "wood", List.of());
+        ProductionDefinition definition = new ProductionDefinition(List.of(), List.of(), List.of(building));
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> validator.validate(definition));
+        assertEquals("Building 'D' must specify exactly one of type or mine", exception.getMessage());
+    }
+
+    @Test
+    void test_validate_buildingHasNeitherTypeNorMine() {
+        BuildingDefinition building = new BuildingDefinition("D", null, null, List.of());
+        ProductionDefinition definition = new ProductionDefinition(List.of(), List.of(), List.of(building));
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> validator.validate(definition));
+        assertEquals("Building 'D' must specify exactly one of type or mine", exception.getMessage());
+    }
+
+    @Test
+    void test_validate_recipeLatencyTooSmall() {
+        Recipe recipe = new Recipe("wood", new HashMap<>(), 0);
+        ProductionDefinition definition = new ProductionDefinition(
+                List.of(recipe),
+                List.of(),
+                List.of());
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> validator.validate(definition));
+        assertEquals("Recipe 'wood' must have latency >= 1", exception.getMessage());
+    }
+
+    @Test
+    void test_validate_nullRecipeIngredients() {
+        Recipe recipe = new Recipe("wood", null, 1);
+        ProductionDefinition definition = new ProductionDefinition(
+                List.of(recipe),
+                List.of(),
+                List.of());
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> validator.validate(definition));
+        assertEquals("Missing required field: recipe ingredients", exception.getMessage());
+    }
+
+    @Test
+    void test_validate_unknownIngredient() {
+        Recipe recipe = new Recipe("door", makeIngredients("wood", 1), 1);
+        ProductionDefinition definition = new ProductionDefinition(
+                List.of(recipe),
+                List.of(),
+                List.of());
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> validator.validate(definition));
+        assertEquals("Unknown ingredient 'wood' in recipe 'door'", exception.getMessage());
+    }
+
+    @Test
+    void test_validate_nullIngredientName() {
+        Map<String, Integer> ingredients = new HashMap<>();
+        ingredients.put(null, 1);
+        Recipe recipe = new Recipe("door", ingredients, 1);
+        ProductionDefinition definition = new ProductionDefinition(
+                List.of(recipe),
+                List.of(),
+                List.of());
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> validator.validate(definition));
+        assertEquals("Missing required field: ingredient name", exception.getMessage());
+    }
+
+    @Test
+    void test_validate_nullIngredientQuantity() {
+        Map<String, Integer> ingredients = new HashMap<>();
+        ingredients.put("wood", null);
+        Recipe recipe = new Recipe("door", ingredients, 1);
+        Recipe woodRecipe = new Recipe("wood", new HashMap<>(), 1);
+        ProductionDefinition definition = new ProductionDefinition(
+                List.of(recipe, woodRecipe),
+                List.of(),
+                List.of());
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> validator.validate(definition));
+        assertEquals("Missing required field: ingredient quantity", exception.getMessage());
+    }
+
+    @Test
+    void test_validate_ingredientQuantityTooSmall() {
+        Map<String, Integer> ingredients = new HashMap<>();
+        ingredients.put("wood", 0);
+        Recipe recipe = new Recipe("door", ingredients, 1);
+        Recipe woodRecipe = new Recipe("wood", new HashMap<>(), 1);
+        ProductionDefinition definition = new ProductionDefinition(
+                List.of(recipe, woodRecipe),
+                List.of(),
+                List.of());
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> validator.validate(definition));
+        assertEquals("Ingredient quantity for 'wood' in recipe 'door' must be at least 1",
+                exception.getMessage());
+    }
+
+    @Test
+    void test_validate_factoryTypeUnknownRecipe() {
+        FactoryType factoryType = new FactoryType("door", List.of("door"));
+        ProductionDefinition definition = new ProductionDefinition(
+                List.of(new Recipe("wood", new HashMap<>(), 1)),
+                List.of(factoryType),
+                List.of());
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> validator.validate(definition));
+        assertEquals("Unknown recipe 'door' in factory type 'door'", exception.getMessage());
+    }
+
+    @Test
+    void test_validate_factoryTypeNullRecipeList() {
+        FactoryType factoryType = new FactoryType("door", null);
+        ProductionDefinition definition = new ProductionDefinition(
+                List.of(new Recipe("door", new HashMap<>(), 1)),
+                List.of(factoryType),
+                List.of());
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> validator.validate(definition));
+        assertEquals("Missing required field: factory type recipes", exception.getMessage());
+    }
+
+    @Test
+    void test_validate_factoryTypeNullRecipeName() {
+        List<String> recipeNames = new ArrayList<>();
+        recipeNames.add(null);
+        FactoryType factoryType = new FactoryType("door", recipeNames);
+        ProductionDefinition definition = new ProductionDefinition(
+                List.of(new Recipe("door", new HashMap<>(), 1)),
+                List.of(factoryType),
+                List.of());
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> validator.validate(definition));
+        assertEquals("Missing required field: factory type recipe", exception.getMessage());
+    }
+
+    @Test
+    void test_validate_factoryTypeUsesRawResourceRecipe() {
+        FactoryType factoryType = new FactoryType("woodFactory", List.of("wood"));
+        ProductionDefinition definition = new ProductionDefinition(
+                List.of(new Recipe("wood", new HashMap<>(), 1)),
+                List.of(factoryType),
+                List.of());
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> validator.validate(definition));
+        assertEquals("Factory type 'woodFactory' cannot use raw-resource recipe 'wood'",
+                exception.getMessage());
+    }
+
+    @Test
+    void test_validate_buildingUnknownFactoryType() {
+        BuildingDefinition building = new BuildingDefinition("D", "door", null, List.of());
+        ProductionDefinition definition = new ProductionDefinition(
+                List.of(new Recipe("wood", new HashMap<>(), 1)),
+                List.of(),
+                List.of(building));
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> validator.validate(definition));
+        assertEquals("Unknown factory type: door", exception.getMessage());
+    }
+
+    @Test
+    void test_validate_buildingUnknownMineRecipe() {
+        BuildingDefinition building = new BuildingDefinition("W", null, "wood", List.of());
+        ProductionDefinition definition = new ProductionDefinition(
+                List.of(new Recipe("door", new HashMap<>(), 1)),
+                List.of(),
+                List.of(building));
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> validator.validate(definition));
+        assertEquals("Unknown recipe for mine: wood", exception.getMessage());
+    }
+
+    @Test
+    void test_validate_mineRecipeMustBeRawResource() {
+        Map<String, Integer> ingredients = new HashMap<>();
+        ingredients.put("iron", 1);
+        Recipe recipe = new Recipe("wood", ingredients, 1);
+        Recipe ironRecipe = new Recipe("iron", new HashMap<>(), 1);
+        BuildingDefinition building = new BuildingDefinition("W", null, "wood", List.of());
+        ProductionDefinition definition = new ProductionDefinition(
+                List.of(recipe, ironRecipe),
+                List.of(),
+                List.of(building));
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> validator.validate(definition));
+        assertEquals("Mine 'W' must reference a raw-resource recipe", exception.getMessage());
+    }
+
+    @Test
+    void test_validate_mineMayNotHaveSources() {
+        BuildingDefinition building = new BuildingDefinition("W", null, "wood", List.of("M"));
+        ProductionDefinition definition = new ProductionDefinition(
+                List.of(new Recipe("wood", new HashMap<>(), 1)),
+                List.of(),
+                List.of(building, new BuildingDefinition("M", null, "metal", List.of())));
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> validator.validate(definition));
+        assertEquals("Mine 'W' may not have any sources", exception.getMessage());
+    }
+
+    @Test
+    void test_validate_buildingNullSources() {
+        BuildingDefinition building = new BuildingDefinition("D", "door", null, null);
+        FactoryType factoryType = new FactoryType("door", List.of("door"));
+        Recipe recipe = new Recipe("door", new HashMap<>(), 1);
+        ProductionDefinition definition = new ProductionDefinition(
+                List.of(recipe),
+                List.of(factoryType),
+                List.of(building));
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> validator.validate(definition));
+        assertEquals("Missing required field: building sources", exception.getMessage());
+    }
+
+    @Test
+    void test_validate_buildingUnknownSource() {
+        FactoryType factoryType = new FactoryType("door", List.of("door"));
+        Recipe recipe = new Recipe("door", new HashMap<>(), 1);
+        BuildingDefinition building = new BuildingDefinition("D", "door", null, List.of("W"));
+        ProductionDefinition definition = new ProductionDefinition(
+                List.of(recipe),
+                List.of(factoryType),
+                List.of(building));
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> validator.validate(definition));
+        assertEquals("Unknown source building: W", exception.getMessage());
+    }
+
+    @Test
+    void test_validate_buildingNullSourceName() {
+        List<String> sources = new ArrayList<>();
+        sources.add(null);
+        FactoryType factoryType = new FactoryType("door", List.of("door"));
+        Recipe recipe = new Recipe("door", new HashMap<>(), 1);
+        BuildingDefinition building = new BuildingDefinition("D", "door", null, sources);
+        ProductionDefinition definition = new ProductionDefinition(
+                List.of(recipe),
+                List.of(factoryType),
+                List.of(building));
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> validator.validate(definition));
+        assertEquals("Missing required field: source building", exception.getMessage());
+    }
+
+    @Test
+    void test_validate_factoryCannotObtainIngredientFromSources() {
+        Recipe doorRecipe = new Recipe("door", makeIngredients("wood", 1), 1);
+        Recipe woodRecipe = new Recipe("wood", new HashMap<>(), 1);
+        FactoryType doorType = new FactoryType("door", List.of("door"));
+        BuildingDefinition doorFactory = new BuildingDefinition("D", "door", null, List.of());
+        ProductionDefinition definition = new ProductionDefinition(
+                List.of(doorRecipe, woodRecipe),
+                List.of(doorType),
+                List.of(doorFactory));
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> validator.validate(definition));
+        assertEquals("Factory 'D' cannot obtain ingredient 'wood' from its sources",
+                exception.getMessage());
+    }
+
+    private ProductionDefinition makeValidDefinition() {
+        Map<String, Integer> doorIngredients = new HashMap<>();
+        doorIngredients.put("wood", 1);
+
+        Recipe doorRecipe = new Recipe("door", doorIngredients, 2);
+        Recipe woodRecipe = new Recipe("wood", new HashMap<>(), 1);
+
+        FactoryType doorType = new FactoryType("door", List.of("door"));
+
+        BuildingDefinition doorFactory =
+                new BuildingDefinition("D", "door", null, List.of("W"));
+        BuildingDefinition woodMine =
+                new BuildingDefinition("W", null, "wood", new ArrayList<>());
+
+        return new ProductionDefinition(
+                List.of(doorRecipe, woodRecipe),
+                List.of(doorType),
+                List.of(doorFactory, woodMine));
+    }
+
+    private Map<String, Integer> makeIngredients(String ingredient, int quantity) {
+        Map<String, Integer> ingredients = new HashMap<>();
+        ingredients.put(ingredient, quantity);
+        return ingredients;
+    }
+}

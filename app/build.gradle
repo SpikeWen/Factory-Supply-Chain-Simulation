@@ -25,6 +25,7 @@ dependencies {
 
     // This dependency is used by the application.
     implementation libs.guava
+    implementation 'com.fasterxml.jackson.core:jackson-databind:2.17.2'
 }
 
 // Apply a specific Java toolchain to ease working on different environments.
@@ -44,6 +45,12 @@ tasks.named('test') {
     useJUnitPlatform()
 }
 
+tasks.named('run') {
+    workingDir = rootProject.projectDir
+    standardInput = System.in
+}
+
+
 test {
     testLogging {
         showStandardStreams = true
@@ -60,3 +67,4 @@ clover{
         html = true
     }
 }
+
