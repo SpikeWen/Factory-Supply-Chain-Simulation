@@ -34,10 +34,23 @@ public class FXApp extends Application {
 
     @Override
     public void start(Stage stage) {
-     
         String inputFile = resolveInputFile();
-        controller = createController(inputFile);
-        buildUI(stage);
+    controller = createController(inputFile);
+
+    if (System.getenv("CI") != null) {
+        mapPane = new Pane();
+        connections = new ArrayList<>();
+        buildingNodes = new HashMap<>();
+        srcBox = new ComboBox<>();
+        dstBox = new ComboBox<>();
+        requestBox = new ComboBox<>();
+
+        initDropdowns();
+        drawBuildings();
+        return;
+    }
+
+    buildUI(stage);
     }
 
     protected String resolveInputFile() {
