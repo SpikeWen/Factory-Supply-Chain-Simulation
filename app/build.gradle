@@ -1,6 +1,7 @@
 plugins {
     id 'application'
     id 'org.openjfx.javafxplugin' version '0.0.13'
+    id 'com.bmuschko.clover'
 }
 
 repositories {
@@ -8,68 +9,52 @@ repositories {
 }
 
 dependencies {
-    // JUnit
     testImplementation libs.junit.jupiter
     testImplementation 'org.junit.platform:junit-platform-launcher:1.11.4'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 
-    // Core
     implementation libs.guava
     implementation 'com.fasterxml.jackson.core:jackson-databind:2.17.2'
+
+    testImplementation "org.testfx:testfx-core:4.0.16-alpha"
+    testImplementation "org.testfx:testfx-junit5:4.0.16-alpha"
+    testImplementation 'org.hamcrest:hamcrest:2.2'
+    testImplementation 'org.testfx:openjfx-monocle:jdk-12.0.1+2'
 }
 
-/**
- * Java version
- */
 java {
     toolchain {
         languageVersion = JavaLanguageVersion.of(21)
     }
 }
 
-/**
- * JavaFx
- */
 javafx {
-    version = "21"   
+    version = "21"
     modules = [ 'javafx.controls', 'javafx.fxml' ]
 }
 
-/**
- * Application entry
- */
 application {
     mainClass = 'edu.duke.ece651.factorysim.App'
 }
 
-/**
- * Test
- */
 tasks.named('test') {
     useJUnitPlatform()
-}
 
-/**
- * Run config
- */
-tasks.named('run') {
-    workingDir = rootProject.projectDir
-    standardInput = System.in
-}
+    systemProperty "testfx.headless", "true"
+    systemProperty "testfx.robot", "glass"
+    systemProperty "prism.order", "sw"
 
-/**
- * Test logging
- */
-test {
     testLogging {
         showStandardStreams = true
         exceptionFormat = 'full'
     }
 }
 
-/**
- * Clover
- */
+tasks.named('run') {
+    workingDir = rootProject.projectDir
+    standardInput = System.in
+}
+
 clover {
     compiler {
         additionalArgs = "-g:lines,source,vars"
@@ -79,4 +64,3 @@ clover {
         html = true
     }
 }
-
