@@ -47,13 +47,34 @@ public abstract class Building {
     protected int x;
     protected int y;
 
-  public int getX() {
-    return x;
-  }
+    /**
+     * Returns the x coordinate of this building.
+     *
+     * @return the x coordinate
+     */
+    public int getX() {
+        return x;
+    }
 
-  public int getY() {
-    return y;
-  }
+    /**
+     * Returns the y coordinate of this building.
+     *
+     * @return the y coordinate
+     */
+    public int getY() {
+        return y;
+    }
+
+    /**
+     * Sets the location of this building.
+     *
+     * @param x is the x coordinate
+     * @param y is the y coordinate
+     */
+    public void setLocation(int x, int y) {
+        this.x = x;
+        this.y = y;
+    }
 
     /**
      * Constructs a Building.
@@ -67,8 +88,7 @@ public abstract class Building {
         this.orderQueue = new LinkedList<>();
         this.storage = new HashMap<>();
         this.currentWork = null;
-        this.x = 0;
-        this.y = 0;
+        setLocation(0, 0);
     }
 
     /**

@@ -32,6 +32,8 @@ public class InputValidator {
         validateRecipeIngredients(definition.getRecipes());
         validateFactoryTypeRecipes(definition.getFactoryTypes(), definition.getRecipes());
         validateBuildingKinds(definition.getBuildings());
+        validateStorageFields(definition.getBuildings(), definition.getRecipes());
+        validateBuildingLocations(definition.getBuildings());
         validateBuildingReferences(definition.getBuildings(),
                 definition.getRecipes(), definition.getFactoryTypes());
         validateFactoryRecipes(definition.getFactoryTypes(), definition.getRecipes());
@@ -82,7 +84,7 @@ public class InputValidator {
     }
 
     /**
-     * Validates that each building is either a factory or a mine, but not both.
+     * Validates that each building is exactly one of factory, mine, or storage.
      *
      * @param buildings is the building definition list to validate
      */
@@ -90,12 +92,80 @@ public class InputValidator {
         requireNotNull(buildings, "buildings");
         for (BuildingDefinition building : buildings) {
             requireNotNull(building, "building");
-            boolean isFactory = building.isFactory();
-            boolean isMine = building.isMine();
-            if (isFactory == isMine) {
+            int kindCount = 0;
+            if (building.isFactory()) {
+                kindCount++;
+            }
+            if (building.isMine()) {
+                kindCount++;
+            }
+            if (building.isStorage()) {
+                kindCount++;
+            }
+            if (kindCount != 1) {
                 throw new IllegalArgumentException(
                         "Building '" + building.getName()
-                                + "' must specify exactly one of type or mine");
+                                + "' must specify exactly one of type, mine, or stores");
+            }
+        }
+    }
+
+    /**
+     * Validates storage-specific input fields.
+     *
+     * @param buildings is the building definition list to validate
+     * @param recipes is the recipe list used as the reference set
+     */
+    private void validateStorageFields(List<BuildingDefinition> buildings, List<Recipe> recipes) {
+        requireNotNull(buildings, "buildings");
+        Map<String, Recipe> recipeRegistry = buildRecipeRegistry(recipes);
+        for (BuildingDefinition building : buildings) {
+            requireNotNull(building, "building");
+            if (!building.isStorage()) {
+                continue;
+            }
+
+            if (!recipeRegistry.containsKey(building.getStores())) {
+                throw new IllegalArgumentException(
+                        "Unknown recipe for storage: " + building.getStores());
+            }
+            requireNotNull(building.getCapacity(), "storage capacity");
+            requireNotNull(building.getPriority(), "storage priority");
+            if (building.getCapacity() < 1) {
+                throw new IllegalArgumentException(
+                        "Storage '" + building.getName() + "' must have capacity > 0");
+            }
+            if (building.getPriority() <= 0.0) {
+                throw new IllegalArgumentException(
+                        "Storage '" + building.getName() + "' must have priority > 0");
+            }
+        }
+    }
+
+    /**
+     * Validates explicit building coordinates.
+     *
+     * @param buildings is the building definition list to validate
+     */
+    private void validateBuildingLocations(List<BuildingDefinition> buildings) {
+        requireNotNull(buildings, "buildings");
+        Set<String> seenLocations = new HashSet<>();
+        for (BuildingDefinition building : buildings) {
+            requireNotNull(building, "building");
+            boolean hasX = building.getX() != null;
+            boolean hasY = building.getY() != null;
+            if (hasX != hasY) {
+                throw new IllegalArgumentException(
+                        "Building '" + building.getName()
+                                + "' must specify both x and y or neither");
+            }
+            if (building.hasLocation()) {
+                String locationKey = building.getX() + "," + building.getY();
+                if (!seenLocations.add(locationKey)) {
+                    throw new IllegalArgumentException(
+                            "Duplicate building location: (" + building.getX()
+                                    + ", " + building.getY() + ")");
+                }
             }
         }
     }
@@ -281,7 +351,7 @@ public class InputValidator {
     }
 
     /**
-     * Validates that each factory can obtain every needed ingredient from at least one source.
+     * Validates that each factory and storage building can obtain what they need from a source.
      *
      * @param buildings is the building definition list to validate
      * @param recipes is the recipe list used as the reference set
@@ -297,6 +367,17 @@ public class InputValidator {
 
         for (BuildingDefinition building : buildings) {
             requireNotNull(building, "building");
+            if (building.isStorage()) {
+                if (!hasSourceForIngredient(building, building.getStores(),
+                        buildingRegistry, recipeRegistry, factoryTypeRegistry)) {
+                    throw new IllegalArgumentException(
+                            "Storage '" + building.getName()
+                                    + "' cannot obtain stored item '" + building.getStores()
+                                    + "' from its sources");
+                }
+                continue;
+            }
+
             if (!building.isFactory()) {
                 continue;
             }
@@ -442,6 +523,9 @@ public class InputValidator {
                                      Map<String, FactoryType> factoryTypeRegistry) {
         if (building.isMine()) {
             return itemName.equals(building.getMineOutput());
+        }
+        if (building.isStorage()) {
+            return itemName.equals(building.getStores());
         }
 
         FactoryType factoryType = factoryTypeRegistry.get(building.getTypeName());

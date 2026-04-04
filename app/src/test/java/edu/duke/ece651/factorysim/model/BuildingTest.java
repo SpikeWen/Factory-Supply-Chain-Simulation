@@ -29,6 +29,26 @@ public class BuildingTest {
   }
 
   @Test
+  public void testDefaultLocationStartsAtOrigin() {
+    Recipe r = new Recipe("iron", Map.of(), 1);
+    Building building = new Mine("M1", r);
+
+    assertEquals(0, building.getX());
+    assertEquals(0, building.getY());
+  }
+
+  @Test
+  public void testSetLocation() {
+    Recipe r = new Recipe("iron", Map.of(), 1);
+    Building building = new Mine("M1", r);
+
+    building.setLocation(8, 13);
+
+    assertEquals(8, building.getX());
+    assertEquals(13, building.getY());
+  }
+
+  @Test
   public void testTryStartWorkVerbosity2Ready() {
     Recipe r = new Recipe("iron", Map.of(), 1);
     Mine mine = new Mine("M", r);

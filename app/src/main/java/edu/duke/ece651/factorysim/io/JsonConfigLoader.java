@@ -9,15 +9,18 @@ import edu.duke.ece651.factorysim.model.FactoryType;
 import edu.duke.ece651.factorysim.model.Mine;
 import edu.duke.ece651.factorysim.model.ProductionDefinition;
 import edu.duke.ece651.factorysim.model.Recipe;
+import edu.duke.ece651.factorysim.model.Storage;
 import edu.duke.ece651.factorysim.simulation.ProductionSimulation;
 
 import java.io.File;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Loads a JSON input file into a production definition.
@@ -71,10 +74,11 @@ public class JsonConfigLoader {
      */
     private ProductionDefinition toProductionDefinition(RawProductionDefinition rawDefinition) {
         requireNotNull(rawDefinition, "input");
+        List<BuildingDefinition> buildings = applyLegacyPlacement(toBuildings(rawDefinition.buildings));
         return new ProductionDefinition(
                 toRecipes(rawDefinition.recipes),
                 toFactoryTypes(rawDefinition.types),
-                toBuildings(rawDefinition.buildings));
+                buildings);
     }
 
     /**
@@ -148,6 +152,7 @@ public class JsonConfigLoader {
         for (BuildingDefinition definition : buildingDefinitions) {
             requireNotNull(definition, "building");
             Building building = createBuilding(definition, recipeRegistry, factoryTypeRegistry);
+            building.setLocation(definition.getX(), definition.getY());
             buildings.add(building);
             buildingRegistry.put(definition.getName(), building);
         }
@@ -168,6 +173,13 @@ public class JsonConfigLoader {
         if (definition.isMine()) {
             Recipe recipe = recipeRegistry.get(definition.getMineOutput());
             return new Mine(definition.getName(), recipe);
+        }
+        if (definition.isStorage()) {
+            return new Storage(definition.getName(),
+                    definition.getStores(),
+                    definition.getCapacity(),
+                    definition.getPriority(),
+                    new ArrayList<>());
         }
 
         FactoryType factoryType = factoryTypeRegistry.get(definition.getTypeName());
@@ -250,9 +262,168 @@ public class JsonConfigLoader {
                     rawBuilding.name,
                     rawBuilding.type,
                     rawBuilding.mine,
+                    rawBuilding.stores,
+                    rawBuilding.capacity,
+                    rawBuilding.priority,
+                    rawBuilding.x,
+                    rawBuilding.y,
                     sources));
         }
         return buildings;
+    }
+
+    /**
+     * Assigns coordinates to buildings that omit them to support legacy inputs.
+     *
+     * @param buildings is the parsed building definition list
+     * @return building definitions with coordinates filled in
+     */
+    private List<BuildingDefinition> applyLegacyPlacement(List<BuildingDefinition> buildings) {
+        requireNotNull(buildings, "buildings");
+        List<BuildingDefinition> placedBuildings = new ArrayList<>();
+        List<BuildingDefinition> anchors = new ArrayList<>();
+
+        for (BuildingDefinition building : buildings) {
+            requireNotNull(building, "building");
+            if (building.hasLocation()) {
+                anchors.add(building);
+            }
+        }
+
+        for (BuildingDefinition building : buildings) {
+            if (building.hasLocation()) {
+                placedBuildings.add(building);
+                continue;
+            }
+
+            int[] location = findLegacyLocation(anchors);
+            BuildingDefinition placed = withLocation(building, location[0], location[1]);
+            placedBuildings.add(placed);
+            anchors.add(placed);
+        }
+        return placedBuildings;
+    }
+
+    /**
+     * Finds one valid location for a legacy building.
+     *
+     * @param placedBuildings is the current list of buildings that already have locations
+     * @return the chosen x and y coordinates
+     */
+    int[] findLegacyLocation(List<BuildingDefinition> placedBuildings) {
+        if (placedBuildings.isEmpty()) {
+            return new int[]{0, 0};
+        }
+
+        for (int[] candidate : generateCandidateLocations(placedBuildings)) {
+            if (isValidLegacyLocation(candidate[0], candidate[1], placedBuildings)) {
+                return candidate;
+            }
+        }
+
+        BuildingDefinition anchor = findTopRightBuilding(placedBuildings);
+        return new int[]{anchor.getX() + 10, anchor.getY() + 10};
+    }
+
+    /**
+     * Generates candidate locations around already placed buildings.
+     *
+     * @param placedBuildings is the current list of buildings that already have locations
+     * @return candidate coordinate pairs
+     */
+    List<int[]> generateCandidateLocations(List<BuildingDefinition> placedBuildings) {
+        Set<String> seen = new LinkedHashSet<>();
+        List<int[]> candidates = new ArrayList<>();
+
+        for (BuildingDefinition anchor : placedBuildings) {
+            for (int dx = 5; dx <= 10; dx++) {
+                for (int dy = 5; dy <= 10; dy++) {
+                    addCandidate(candidates, seen, anchor.getX() + dx, anchor.getY() + dy);
+                    addCandidate(candidates, seen, anchor.getX() + dx, anchor.getY() - dy);
+                    addCandidate(candidates, seen, anchor.getX() - dx, anchor.getY() + dy);
+                    addCandidate(candidates, seen, anchor.getX() - dx, anchor.getY() - dy);
+                }
+            }
+        }
+
+        return candidates;
+    }
+
+    /**
+     * Adds a candidate location if it has not been generated before.
+     *
+     * @param candidates stores candidate coordinate pairs
+     * @param seen stores the coordinate keys already generated
+     * @param x is the x coordinate
+     * @param y is the y coordinate
+     */
+    private void addCandidate(List<int[]> candidates, Set<String> seen, int x, int y) {
+        String key = x + "," + y;
+        if (seen.add(key)) {
+            candidates.add(new int[]{x, y});
+        }
+    }
+
+    /**
+     * Checks whether one legacy placement candidate satisfies the project rules.
+     *
+     * @param x is the candidate x coordinate
+     * @param y is the candidate y coordinate
+     * @param placedBuildings is the current list of buildings that already have locations
+     * @return true if the candidate is valid
+     */
+    private boolean isValidLegacyLocation(int x, int y, List<BuildingDefinition> placedBuildings) {
+        boolean nearOneBuilding = false;
+        for (BuildingDefinition placed : placedBuildings) {
+            int dx = Math.abs(x - placed.getX());
+            int dy = Math.abs(y - placed.getY());
+
+            if (dx < 5 || dy < 5) {
+                return false;
+            }
+            if (dx <= 10 && dy <= 10) {
+                nearOneBuilding = true;
+            }
+        }
+        return nearOneBuilding;
+    }
+
+    /**
+     * Finds the placed building with the greatest x coordinate and then greatest y coordinate.
+     *
+     * @param placedBuildings is the current list of buildings that already have locations
+     * @return the building at the top-right edge of the placed set
+     */
+    private BuildingDefinition findTopRightBuilding(List<BuildingDefinition> placedBuildings) {
+        BuildingDefinition best = placedBuildings.get(0);
+        for (BuildingDefinition building : placedBuildings) {
+            if (building.getX() > best.getX()
+                    || (building.getX().equals(best.getX()) && building.getY() > best.getY())) {
+                best = building;
+            }
+        }
+        return best;
+    }
+
+    /**
+     * Returns a copy of a building definition with explicit coordinates.
+     *
+     * @param building is the original building definition
+     * @param x is the assigned x coordinate
+     * @param y is the assigned y coordinate
+     * @return the building definition with coordinates
+     */
+    private BuildingDefinition withLocation(BuildingDefinition building, int x, int y) {
+        return new BuildingDefinition(
+                building.getName(),
+                building.getTypeName(),
+                building.getMineOutput(),
+                building.getStores(),
+                building.getCapacity(),
+                building.getPriority(),
+                x,
+                y,
+                building.getSources());
     }
 
     /**
@@ -288,6 +459,11 @@ public class JsonConfigLoader {
         public String name;
         public String type;
         public String mine;
+        public String stores;
+        public Integer capacity;
+        public Double priority;
+        public Integer x;
+        public Integer y;
         public List<String> sources;
     }
 }
