@@ -9,6 +9,7 @@ import java.util.*;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -102,6 +103,15 @@ class FXAppTest {
     static void init() {
         System.setProperty("test.env", "true");
         try { Platform.startup(() -> {}); } catch (Exception ignored) {}
+    }
+
+    @AfterAll
+    static void cleanup() {
+        try {
+            Platform.exit();
+        } catch (Exception ignored) {
+        }
+        System.clearProperty("test.env");
     }
 
     private Field findField(Class<?> c, String name) throws Exception {
@@ -235,11 +245,12 @@ class FXAppTest {
                 stage.close();
             } catch (Exception e) {
                 fail(e);
+            } finally {
+                latch.countDown();
             }
-            latch.countDown();
         });
 
-        latch.await(3, TimeUnit.SECONDS);
+        assertTrue(latch.await(3, TimeUnit.SECONDS));
 
         assertEquals(5, sim.stepCount);
         assertEquals(1, sim.connectCount);

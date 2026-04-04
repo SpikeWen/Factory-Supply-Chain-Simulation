@@ -201,7 +201,7 @@ class InputValidatorTest {
 
         IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
                 () -> validator.validate(definition));
-        assertEquals("Building 'D' must specify exactly one of type or mine", exception.getMessage());
+        assertEquals("Building 'D' must specify exactly one of type, mine, or stores", exception.getMessage());
     }
 
     @Test
@@ -211,7 +211,99 @@ class InputValidatorTest {
 
         IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
                 () -> validator.validate(definition));
-        assertEquals("Building 'D' must specify exactly one of type or mine", exception.getMessage());
+        assertEquals("Building 'D' must specify exactly one of type, mine, or stores", exception.getMessage());
+    }
+
+    @Test
+    void test_validate_storageUnknownRecipe() {
+        BuildingDefinition storage = new BuildingDefinition(
+                "S1", null, null, "bolt", 100, 1.7, null, null, List.of("F1"));
+        ProductionDefinition definition = new ProductionDefinition(
+                List.of(new Recipe("wood", new HashMap<>(), 1)),
+                List.of(),
+                List.of(storage));
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> validator.validate(definition));
+        assertEquals("Unknown recipe for storage: bolt", exception.getMessage());
+    }
+
+    @Test
+    void test_validate_storageCapacityTooSmall() {
+        BuildingDefinition storage = new BuildingDefinition(
+                "S1", null, null, "bolt", 0, 1.7, null, null, List.of("F1"));
+        ProductionDefinition definition = new ProductionDefinition(
+                List.of(new Recipe("bolt", new HashMap<>(), 1),
+                        new Recipe("wood", new HashMap<>(), 1)),
+                List.of(),
+                List.of(storage, new BuildingDefinition("F1", null, "wood", List.of())));
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> validator.validate(definition));
+        assertEquals("Storage 'S1' must have capacity > 0", exception.getMessage());
+    }
+
+    @Test
+    void test_validate_storagePriorityTooSmall() {
+        BuildingDefinition storage = new BuildingDefinition(
+                "S1", null, null, "bolt", 10, 0.0, null, null, List.of("F1"));
+        ProductionDefinition definition = new ProductionDefinition(
+                List.of(new Recipe("bolt", new HashMap<>(), 1),
+                        new Recipe("wood", new HashMap<>(), 1)),
+                List.of(),
+                List.of(storage, new BuildingDefinition("F1", null, "wood", List.of())));
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> validator.validate(definition));
+        assertEquals("Storage 'S1' must have priority > 0", exception.getMessage());
+    }
+
+    @Test
+    void test_validate_buildingHasOnlyOneCoordinate() {
+        BuildingDefinition building = new BuildingDefinition(
+                "D", "door", null, null, null, null, 4, null, List.of("W"));
+        ProductionDefinition definition = new ProductionDefinition(
+                List.of(new Recipe("door", makeIngredients("wood", 1), 1),
+                        new Recipe("wood", new HashMap<>(), 1)),
+                List.of(new FactoryType("door", List.of("door"))),
+                List.of(building, new BuildingDefinition("W", null, "wood", List.of())));
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> validator.validate(definition));
+        assertEquals("Building 'D' must specify both x and y or neither", exception.getMessage());
+    }
+
+    @Test
+    void test_validate_duplicateBuildingLocation() {
+        BuildingDefinition buildingOne = new BuildingDefinition(
+                "D", "door", null, null, null, null, 4, 3, List.of("W"));
+        BuildingDefinition buildingTwo = new BuildingDefinition(
+                "W", null, "wood", null, null, null, 4, 3, List.of());
+        ProductionDefinition definition = new ProductionDefinition(
+                List.of(new Recipe("door", makeIngredients("wood", 1), 1),
+                        new Recipe("wood", new HashMap<>(), 1)),
+                List.of(new FactoryType("door", List.of("door"))),
+                List.of(buildingOne, buildingTwo));
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> validator.validate(definition));
+        assertEquals("Duplicate building location: (4, 3)", exception.getMessage());
+    }
+
+    @Test
+    void test_validate_storageCannotObtainStoredItemFromSources() {
+        BuildingDefinition storage = new BuildingDefinition(
+                "S1", null, null, "bolt", 100, 1.7, null, null, List.of("W"));
+        ProductionDefinition definition = new ProductionDefinition(
+                List.of(new Recipe("bolt", new HashMap<>(), 1),
+                        new Recipe("wood", new HashMap<>(), 1)),
+                List.of(),
+                List.of(storage, new BuildingDefinition("W", null, "wood", List.of())));
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> validator.validate(definition));
+        assertEquals("Storage 'S1' cannot obtain stored item 'bolt' from its sources",
+                exception.getMessage());
     }
 
     @Test
@@ -474,6 +566,28 @@ class InputValidatorTest {
                 () -> validator.validate(definition));
         assertEquals("Factory 'D' cannot obtain ingredient 'wood' from its sources",
                 exception.getMessage());
+    }
+
+    @Test
+    void test_validate_factoryCanObtainIngredientFromStorageSource() {
+        Recipe gadgetRecipe = new Recipe("gadget", makeIngredients("bolt", 1), 2);
+        Recipe boltRecipe = new Recipe("bolt", new HashMap<>(), 1);
+        FactoryType gadgetType = new FactoryType("gadgetType", List.of("gadget"));
+
+        BuildingDefinition gadgetFactory =
+                new BuildingDefinition("G", "gadgetType", null, List.of("S"));
+        BuildingDefinition storage =
+                new BuildingDefinition("S", null, null,
+                        "bolt", 10, 1.0, null, null, List.of("B"));
+        BuildingDefinition boltMine =
+                new BuildingDefinition("B", null, "bolt", new ArrayList<>());
+
+        ProductionDefinition definition = new ProductionDefinition(
+                List.of(gadgetRecipe, boltRecipe),
+                List.of(gadgetType),
+                List.of(gadgetFactory, storage, boltMine));
+
+        assertDoesNotThrow(() -> validator.validate(definition));
     }
 
     private ProductionDefinition makeValidDefinition() {

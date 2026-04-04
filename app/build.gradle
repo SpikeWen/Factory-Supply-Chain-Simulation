@@ -19,7 +19,7 @@ dependencies {
     testImplementation "org.testfx:testfx-core:4.0.16-alpha"
     testImplementation "org.testfx:testfx-junit5:4.0.16-alpha"
     testImplementation 'org.hamcrest:hamcrest:2.2'
-    testImplementation 'org.testfx:openjfx-monocle:jdk-12.0.1+2'
+    testImplementation 'org.testfx:openjfx-monocle:21.0.2'
 }
 
 java {
@@ -43,6 +43,9 @@ tasks.named('test') {
     systemProperty "testfx.headless", "true"
     systemProperty "testfx.robot", "glass"
     systemProperty "prism.order", "sw"
+    systemProperty "glass.platform", "Monocle"
+    systemProperty "monocle.platform", "Headless"
+    systemProperty "java.awt.headless", "true"
 
     testLogging {
         showStandardStreams = true
