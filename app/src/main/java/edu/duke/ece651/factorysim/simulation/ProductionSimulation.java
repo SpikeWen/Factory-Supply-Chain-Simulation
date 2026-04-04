@@ -1,13 +1,14 @@
 package edu.duke.ece651.factorysim.simulation;
 
-import edu.duke.ece651.factorysim.model.Recipe;
-import edu.duke.ece651.factorysim.model.Building;
-import edu.duke.ece651.factorysim.model.Order;
-import edu.duke.ece651.factorysim.model.Mine;
 import java.io.PrintStream;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+
+import edu.duke.ece651.factorysim.model.Building;
+import edu.duke.ece651.factorysim.model.Order;
+import edu.duke.ece651.factorysim.model.Recipe;
 
 /**
  * Core runtime of the factory simulation. Holds buildings in JSON input-file order,
@@ -40,6 +41,9 @@ public class ProductionSimulation implements Simulation {
     /** Output stream for all simulation messages. */
     private final PrintStream out;
 
+  // stores connections: source -> list of destinations
+  private Map<String, List<String>> connections = new HashMap<>();
+
     /**
      * Constructs a ProductionSimulation.
      *
@@ -53,6 +57,7 @@ public class ProductionSimulation implements Simulation {
         this.buildings = new ArrayList<>(buildings);
         this.recipeRegistry = recipeRegistry;
         this.out = out;
+        this.connections = new HashMap<>();
     }
 
     /**
@@ -154,6 +159,28 @@ public class ProductionSimulation implements Simulation {
         }
         out.println("Simulation completed at time-step " + currentCycle);
     }
+
+     @Override
+     public void connect(String src, String dst) {
+       Building source = findBuilding(src);
+       Building target = findBuilding(dst);
+
+    // check if buildings exist
+       if (source == null) {
+         out.println("Error: building '" + src + "' not found.");
+         return;
+       }
+       if (target == null) {
+         out.println("Error: building '" + dst + "' not found.");
+         return;
+       }
+       // store connection
+       connections.putIfAbsent(src, new ArrayList<>());
+       connections.get(src).add(dst);
+    // temporary behavior (before real road logic)
+       out.println("[connect] " + src + " -> " + dst);
+     }
+  
 //some helpers
     /**
      * Executes one simulation time step: tick all buildings, deliver completions,
@@ -231,4 +258,8 @@ public class ProductionSimulation implements Simulation {
             this.order = order;
         }
     }
+
+  public List<Building> getBuildings() {
+    return buildings;
+}
 }

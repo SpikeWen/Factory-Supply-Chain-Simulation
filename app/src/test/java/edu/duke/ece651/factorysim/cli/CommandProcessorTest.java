@@ -37,6 +37,11 @@ class FakeSimulation implements Simulation {
   public int getCurrentCycle() {
     return 0;
   }
+
+  @Override
+public void connect(String src, String dst) {
+    // do nothing for test
+}
 }
 
 public class CommandProcessorTest {

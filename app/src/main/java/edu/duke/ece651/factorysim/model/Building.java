@@ -44,6 +44,16 @@ public abstract class Building {
      * Always equal to {@code orderQueue.peekFirst()} during active production.
      */
     protected Order currentWork;
+    protected int x;
+    protected int y;
+
+  public int getX() {
+    return x;
+  }
+
+  public int getY() {
+    return y;
+  }
 
     /**
      * Constructs a Building.
@@ -57,6 +67,8 @@ public abstract class Building {
         this.orderQueue = new LinkedList<>();
         this.storage = new HashMap<>();
         this.currentWork = null;
+        this.x = 0;
+        this.y = 0;
     }
 
     /**
