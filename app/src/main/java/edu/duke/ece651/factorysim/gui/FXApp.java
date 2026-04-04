@@ -5,6 +5,7 @@ import edu.duke.ece651.factorysim.io.JsonConfigLoader;
 import edu.duke.ece651.factorysim.model.Building;
 import edu.duke.ece651.factorysim.simulation.Simulation;
 import javafx.application.Application;
+import javafx.application.Platform;
 import javafx.geometry.Insets;
 import javafx.scene.Scene;
 import javafx.scene.control.*;
@@ -32,18 +33,33 @@ public class FXApp extends Application {
     private ComboBox<String> dstBox = new ComboBox<>();
     private ComboBox<String> requestBox = new ComboBox<>();
 
+    private TextArea logArea;
+
+    /**
+     * Entry point for JavaFX application.
+     */
     @Override
     public void start(Stage stage) {
-        String inputFile = resolveInputFile();
+    String inputFile = resolveInputFile();
+
+    buildUI(stage); 
+
     controller = createController(inputFile);
 
-    buildUI(stage);
-    }
+    drawBuildings();
+    initDropdowns();
+}
 
+    /**
+     * Gets input file path from JavaFX parameters.
+     */
     protected String resolveInputFile() {
         return getParameters().getRaw().get(0);
     }
 
+    /**
+     * Creates SimulationController using JSON config.
+     */
     protected SimulationController createController(String inputFile) {
         JsonConfigLoader loader = new JsonConfigLoader();
         Simulation sim;
@@ -55,6 +71,9 @@ public class FXApp extends Application {
         return new SimulationController(sim);
     }
 
+    /**
+     * Builds UI layout.
+     */
     protected void buildUI(Stage stage) {
         BorderPane root = new BorderPane();
 
@@ -68,13 +87,12 @@ public class FXApp extends Application {
         root.setCenter(mapPane);
 
         drawGrid();
-        drawBuildings();
-        initDropdowns();
 
         VBox rightPanel = new VBox(10);
         rightPanel.setPadding(new Insets(10));
         rightPanel.setPrefWidth(260);
 
+        // ===== Step & Finish =====
         TextField stepInput = new TextField("1");
         Button stepBtn = new Button("Step");
         Button finishBtn = new Button("Finish Simulation");
@@ -90,13 +108,38 @@ public class FXApp extends Application {
 
         finishBtn.setOnAction(e -> controller.finish());
 
+        // ===== Request =====
         TextField itemField = new TextField();
+        itemField.setPromptText("Enter item");
+
         Button requestBtn = new Button("Request");
 
-        requestBtn.setOnAction(e ->
-                controller.request(itemField.getText(), requestBox.getValue())
-        );
+        requestBtn.setOnAction(e -> {
+    String raw = itemField.getText();
+    String building = requestBox.getValue();
 
+
+    if (raw == null || raw.trim().isEmpty()) {
+        System.out.println("Invalid request: empty item");
+        return;
+    }
+
+    if (building == null) {
+        System.out.println("Invalid request: no building selected");
+        return;
+    }
+
+    // Remove quotes automatically (so both 'door' and door work)
+    String item = raw.trim().replace("'", "");
+
+    controller.request(item, building);
+
+    // Optional: auto-step so user sees result immediately
+    // comment this if you don't want auto execution
+    controller.step(1);
+});
+
+        // ===== Connect =====
         Button connectBtn = new Button("Connect");
 
         connectBtn.setOnAction(e -> {
@@ -113,6 +156,7 @@ public class FXApp extends Application {
             redrawConnections();
         });
 
+        // ===== Verbosity =====
         HBox verboseBox = new HBox(5);
         Button v0 = new Button("0");
         Button v1 = new Button("1");
@@ -137,11 +181,13 @@ public class FXApp extends Application {
 
         root.setRight(rightPanel);
 
-        TextArea logArea = new TextArea();
+        // ===== Log Area =====
+        logArea = new TextArea();
         logArea.setEditable(false);
         logArea.setPrefHeight(120);
         root.setBottom(logArea);
 
+        // IMPORTANT: redirect output BEFORE simulation is created
         redirectOutput(logArea);
 
         Scene scene = new Scene(root, 1000, 700);
@@ -150,6 +196,9 @@ public class FXApp extends Application {
         stage.show();
     }
 
+    /**
+     * Initializes dropdowns after controller is ready.
+     */
     private void initDropdowns() {
         for (Building b : controller.getBuildings()) {
             srcBox.getItems().add(b.getName());
@@ -158,35 +207,34 @@ public class FXApp extends Application {
         }
     }
 
+    /**
+     * Draws grid background.
+     */
     private void drawGrid() {
         int size = 50;
         for (int x = 0; x < 1000; x += size) {
-            Line l = new Line(x, 0, x, 700);
-            l.setStroke(Color.LIGHTGRAY);
-            mapPane.getChildren().add(l);
+            mapPane.getChildren().add(new Line(x, 0, x, 700));
         }
         for (int y = 0; y < 700; y += size) {
-            Line l = new Line(0, y, 1000, y);
-            l.setStroke(Color.LIGHTGRAY);
-            mapPane.getChildren().add(l);
+            mapPane.getChildren().add(new Line(0, y, 1000, y));
         }
     }
 
+    /**
+     * Draws buildings.
+     */
     private void drawBuildings() {
         List<Building> buildings = controller.getBuildings();
         int i = 0;
 
         for (Building b : buildings) {
-            double x;
-            double y;
+            double x = (b.getX() == 0 && b.getY() == 0)
+                    ? 50 + (i % 6) * 100
+                    : b.getX() * 50;
 
-            if (b.getX() == 0 && b.getY() == 0) {
-                x = 50 + (i % 6) * 100;
-                y = 50 + (i / 6) * 100;
-            } else {
-                x = b.getX() * 50;
-                y = b.getY() * 50;
-            }
+            double y = (b.getX() == 0 && b.getY() == 0)
+                    ? 50 + (i / 6) * 100
+                    : b.getY() * 50;
 
             Rectangle rect = new Rectangle(x, y, 40, 40);
             rect.setFill(getColor(b));
@@ -194,11 +242,6 @@ public class FXApp extends Application {
             Label name = new Label(b.getName());
             name.setLayoutX(x);
             name.setLayoutY(y - 15);
-
-            try {
-                Tooltip.install(rect, new Tooltip(b.getName()));
-            } catch (Throwable ignored) {
-            }
 
             rect.setOnMouseClicked(e -> handleClick(b, rect));
 
@@ -209,6 +252,9 @@ public class FXApp extends Application {
         }
     }
 
+    /**
+     * Color mapping for buildings.
+     */
     private Color getColor(Building b) {
         String type = b.getClass().getSimpleName().toLowerCase();
 
@@ -219,6 +265,9 @@ public class FXApp extends Application {
         return Color.GRAY;
     }
 
+    /**
+     * Handles click selection and connection.
+     */
     private void handleClick(Building b, Rectangle rect) {
         if (selectedRect != null) {
             selectedRect.setStroke(null);
@@ -245,6 +294,9 @@ public class FXApp extends Application {
         }
     }
 
+    /**
+     * Redraws connection lines.
+     */
     private void redrawConnections() {
         mapPane.getChildren().removeIf(node ->
                 node instanceof Line || node instanceof Polygon
@@ -262,14 +314,15 @@ public class FXApp extends Application {
                 double x2 = r2.getX() + 20;
                 double y2 = r2.getY() + 20;
 
-                Line line = new Line(x1, y1, x2, y2);
-                mapPane.getChildren().add(line);
-
+                mapPane.getChildren().add(new Line(x1, y1, x2, y2));
                 drawArrow(x1, y1, x2, y2);
             }
         }
     }
 
+    /**
+     * Draws arrow heads.
+     */
     private void drawArrow(double x1, double y1, double x2, double y2) {
         double angle = Math.atan2(y2 - y1, x2 - x1);
         double size = 10;
@@ -286,19 +339,25 @@ public class FXApp extends Application {
         mapPane.getChildren().add(arrow);
     }
 
+    /**
+     * Redirects System.out to GUI log area.
+     */
     private void redirectOutput(TextArea logArea) {
-        System.setOut(new java.io.PrintStream(new java.io.OutputStream() {
+        java.io.PrintStream ps = new java.io.PrintStream(new java.io.OutputStream() {
             @Override
             public void write(int b) {
-                logArea.appendText(String.valueOf((char) b));
+                Platform.runLater(() ->
+                        logArea.appendText(String.valueOf((char) b))
+                );
             }
-        }));
+        });
+
+        System.setOut(ps);
+        System.setErr(ps);
     }
 
     public static void main(String[] args) {
-      if (System.getProperty("test.env") != null) {
-        return;
-      }
-    launch(args);
+        if (System.getProperty("test.env") != null) return;
+        launch(args);
     }
 }
