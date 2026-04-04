@@ -31,6 +31,11 @@ public class Main {
       public int getCurrentCycle() {
         return 0;
       }
+
+      @Override
+      public void connect(String src, String dst) {
+        System.out.println("Connect: " + src + " -> " + dst);
+      }
     };
 
     CommandProcessor processor = new CommandProcessor(sim);

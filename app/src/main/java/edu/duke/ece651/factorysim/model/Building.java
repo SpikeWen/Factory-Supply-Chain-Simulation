@@ -44,6 +44,16 @@ public abstract class Building {
      * Always equal to {@code orderQueue.peekFirst()} during active production.
      */
     protected Order currentWork;
+    protected int x;
+    protected int y;
+
+  public int getX() {
+    return x;
+  }
+
+  public int getY() {
+    return y;
+  }
 
     /**
      * Constructs a Building.
@@ -57,6 +67,8 @@ public abstract class Building {
         this.orderQueue = new LinkedList<>();
         this.storage = new HashMap<>();
         this.currentWork = null;
+        this.x = 0;
+        this.y = 0;
     }
 
     /**
@@ -157,18 +169,18 @@ public abstract class Building {
      * Returns the completed {@link Order} if it finishes this step, or {@code null} if idle/in-progress.
      */
     public Order tickWork() {
-        if (currentWork == null) {
-            return null;
-        }
-        boolean done = currentWork.tick();
-        if (done) {
-            Order completed = currentWork;
-            orderQueue.removeFirst();
-            currentWork = null;
-            return completed;
-        }
+    if (currentWork == null) {
         return null;
     }
+    boolean done = currentWork.tick();
+    if (done) {
+        Order completed = currentWork;
+        orderQueue.removeFirst();
+        currentWork = null;
+        return completed;
+    }
+    return null;
+}
 
     /**
      * Starts work on the oldest queued order if the building is idle and

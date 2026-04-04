@@ -1,8 +1,6 @@
 package edu.duke.ece651.factorysim;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -18,14 +16,18 @@ class AppTest {
 
     @Test
     void test_main_invalidArgs() {
-        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class,
                 () -> App.main(new String[]{}));
+
         assertEquals("Expected one argument: input JSON file path", exception.getMessage());
     }
 
     @Test
     void test_main_validArgs() throws Exception {
         URL resource = getClass().getClassLoader().getResource("inputs/doors1.json");
+        assertNotNull(resource);
+
         Path inputFile = Path.of(resource.toURI());
 
         ByteArrayOutputStream outContent = new ByteArrayOutputStream();
@@ -33,7 +35,10 @@ class AppTest {
         java.io.InputStream originalIn = System.in;
 
         System.setOut(new PrintStream(outContent));
-        System.setIn(new ByteArrayInputStream("request 'door' from 'D'\nstep 20\nfinish\n".getBytes()));
+        System.setIn(new ByteArrayInputStream(
+                ("request 'door' from 'D'\n" +
+                 "step 20\n" +
+                 "finish\n").getBytes()));
 
         try {
             App.main(new String[]{inputFile.toString()});
@@ -43,6 +48,7 @@ class AppTest {
         }
 
         String output = outContent.toString();
+
         assertTrue(output.contains("0>"));
         assertTrue(output.contains("[order complete]"));
         assertTrue(output.contains("door"));
@@ -50,9 +56,36 @@ class AppTest {
     }
 
     @Test
-    public void testMainThrowsOtherException() {
+    void test_main_withNoWindowFlag() throws Exception {
+        URL resource = getClass().getClassLoader().getResource("inputs/doors1.json");
+        assertNotNull(resource);
+
+        Path inputFile = Path.of(resource.toURI());
+
+        ByteArrayOutputStream outContent = new ByteArrayOutputStream();
+        PrintStream originalOut = System.out;
+        java.io.InputStream originalIn = System.in;
+
+        System.setOut(new PrintStream(outContent));
+        System.setIn(new ByteArrayInputStream(
+                ("request 'door' from 'D'\nfinish\n").getBytes()));
+
+        try {
+            App.main(new String[]{"-nw", inputFile.toString()});
+        } finally {
+            System.setOut(originalOut);
+            System.setIn(originalIn);
+        }
+
+        String output = outContent.toString();
+        assertTrue(output.contains("door"));
+    }
+
+    @Test
+    void testMainThrowsOtherException() {
         final boolean[] requestCalled = {false};
         final boolean[] stepCalled = {false};
+
         Simulation sim = new Simulation() {
             @Override
             public void request(String item, String buildingName) {
@@ -73,14 +106,22 @@ class AppTest {
             public int getCurrentCycle() {
                 return 0;
             }
+
+            @Override
+            public void connect(String src, String dst) {
+            }
         };
 
         String input = "request 'iron' from 'M'\nstep 1\nfinish\n";
+
         java.io.InputStream originalIn = System.in;
         System.setIn(new ByteArrayInputStream(input.getBytes()));
 
         try {
-            RuntimeException exception = assertThrows(RuntimeException.class, () -> App.runApp(sim));
+            RuntimeException exception = assertThrows(
+                    RuntimeException.class,
+                    () -> App.runApp(sim));
+
             assertEquals("other error", exception.getMessage());
             assertTrue(requestCalled[0]);
             assertTrue(stepCalled[0]);

@@ -1,33 +1,35 @@
 package edu.duke.ece651.factorysim.cli;
+
 import java.util.Scanner;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import edu.duke.ece651.factorysim.simulation.ProductionSimulation;
-import edu.duke.ece651.factorysim.simulation.Simulation;
+import edu.duke.ece651.factorysim.controller.SimulationController;
+
 /**
  * Processes command-line input for the factory simulation.
  */
 public class CommandProcessor {
-  private Simulation simulation;
-  public CommandProcessor(Simulation simulation) {
-    this.simulation = simulation;
+
+  private SimulationController controller;
+
+  public CommandProcessor(edu.duke.ece651.factorysim.simulation.Simulation simulation) {
+    this.controller = new SimulationController(simulation);
   }
-   /**
+
+  /**
    * Runs the command loop using standard input.
    */
   public void run() {
     run(new Scanner(System.in));
   }
+
   /**
    * Runs the command loop using the given scanner.
-   * This overload is useful for testing.
-   *
-   * @param scanner the scanner providing command input
    */
   public void run(Scanner scanner) {
     while (true) {
-      System.out.print(simulation.getCurrentCycle() + "> ");
+      System.out.print(controller.getCurrentCycle() + "> ");
       if (!scanner.hasNextLine()) {
         break;
       }
@@ -35,10 +37,9 @@ public class CommandProcessor {
       execute(line);
     }
   }
+
   /**
    * Executes one command line.
-   *
-   * @param line the command line string
    */
   public void execute(String line) {
     if (line == null) {
@@ -69,6 +70,9 @@ public class CommandProcessor {
       case "verbose":
         handleVerbose(parts);
         break;
+      case "connect":
+        handleConnect(trimmed);
+        break;
       default:
         System.out.println("Invalid command. Type 'help' for usage.");
     }
@@ -80,65 +84,82 @@ public class CommandProcessor {
     System.out.println("  step <number>");
     System.out.println("  finish");
     System.out.println("  help");
-    System.out.println("verbose <0|1|2>");
+    System.out.println("  verbose <0|1|2>");
+    System.out.println("  connect 'SRC' to 'DST'");
   }
 
   /**
- * Handles the "verbose" command.
- * Sets the verbosity level of the simulation.
- */
+   * Handles the "connect" command.
+   */
+  private void handleConnect(String line) {
+    Pattern p = Pattern.compile("connect '(.+)' to '(.+)'");
+    Matcher m = p.matcher(line);
+
+    if (!m.matches()) {
+      System.out.println("Invalid connect command");
+      return;
+    }
+
+    String src = m.group(1);
+    String dst = m.group(2);
+
+    controller.connect(src, dst);
+  }
+
+  /**
+   * Handles the "verbose" command.
+   */
   private void handleVerbose(String[] parts) {
     if (parts.length != 2) {
-        System.out.println("Invalid verbose command");
-        return;
+      System.out.println("Invalid verbose command");
+      return;
     }
 
     try {
-        int level = Integer.parseInt(parts[1]);
+      int level = Integer.parseInt(parts[1]);
 
-        if (level < 0 || level > 2) {
-            System.out.println("Verbosity must be 0, 1, or 2");
-            return;
-        }
+      if (level < 0 || level > 2) {
+        System.out.println("Verbosity must be 0, 1, or 2");
+        return;
+      }
 
-        if (simulation instanceof ProductionSimulation) {
-            ((ProductionSimulation) simulation).setVerbosity(level);
-        }
+      controller.setVerbosity(level);
 
     } catch (NumberFormatException e) {
-        System.out.println("Verbosity must be a number");
+      System.out.println("Verbosity must be a number");
     }
-}
+  }
+
   /**
    * Handles a request command.
-   *
-   * @param line tokenized command line
    */
   private void handleRequest(String line) {
     Pattern p = Pattern.compile("request '(.+)' from '(.+)'");
     Matcher m = p.matcher(line);
+
     if (!m.matches()) {
       System.out.println("Invalid request command");
       return;
     }
+
     String item = m.group(1);
     String building = m.group(2);
-    simulation.request(item, building);
+
+    controller.request(item, building);
   }
 
   /**
    * Handles a step command.
-   *
-   * @param parts tokenized command line
    */
   private void handleStep(String[] parts) {
     if (parts.length != 2) {
       System.out.println("Invalid step command. Usage: step <number>");
       return;
     }
+
     try {
       int n = Integer.parseInt(parts[1]);
-      simulation.step(n);
+      controller.step(n);
     } catch (NumberFormatException e) {
       System.out.println("Invalid step command: must be a number");
     }
@@ -146,15 +167,14 @@ public class CommandProcessor {
 
   /**
    * Handles a finish command.
-   *
-   * @param parts tokenized command line
    */
   private void handleFinish(String[] parts) {
     if (parts.length != 1) {
       System.out.println("Invalid finish command");
       return;
     }
-    simulation.finish();
+
+    controller.finish();
     throw new RuntimeException("Simulation finished");
   }
 }

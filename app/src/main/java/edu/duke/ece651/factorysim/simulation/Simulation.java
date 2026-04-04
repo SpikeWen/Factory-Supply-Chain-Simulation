@@ -24,6 +24,13 @@ public interface Simulation {
    * Runs the simulation until all user requests are completed.
    */
   void finish();
+   /**
+   * Connects two buildings.
+   *
+   * @param src the source building name
+   * @param dst the destination building name
+   */
+  void connect(String src, String dst);
 
   int getCurrentCycle();
 }

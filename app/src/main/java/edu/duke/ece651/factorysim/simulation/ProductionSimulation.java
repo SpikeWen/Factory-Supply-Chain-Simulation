@@ -1,13 +1,14 @@
 package edu.duke.ece651.factorysim.simulation;
 
-import edu.duke.ece651.factorysim.model.Recipe;
-import edu.duke.ece651.factorysim.model.Building;
-import edu.duke.ece651.factorysim.model.Order;
-import edu.duke.ece651.factorysim.model.Mine;
 import java.io.PrintStream;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+
+import edu.duke.ece651.factorysim.model.Building;
+import edu.duke.ece651.factorysim.model.Order;
+import edu.duke.ece651.factorysim.model.Recipe;
 
 /**
  * Core runtime of the factory simulation. Holds buildings in JSON input-file order,
@@ -40,6 +41,9 @@ public class ProductionSimulation implements Simulation {
     /** Output stream for all simulation messages. */
     private final PrintStream out;
 
+  // stores connections: source -> list of destinations
+  private Map<String, List<String>> connections = new HashMap<>();
+
     /**
      * Constructs a ProductionSimulation.
      *
@@ -53,6 +57,7 @@ public class ProductionSimulation implements Simulation {
         this.buildings = new ArrayList<>(buildings);
         this.recipeRegistry = recipeRegistry;
         this.out = out;
+        this.connections = new HashMap<>();
     }
 
     /**
@@ -120,11 +125,9 @@ public class ProductionSimulation implements Simulation {
                 break;
             }
         }
-
-        // Per spec: buildings start work immediately when requested (cycle 0 start).
-        for (Building b : buildings) {
-            b.tryStartWork(currentCycle, verbosity, out);
-        }
+         for (Building b : buildings) {
+                      b.tryStartWork(currentCycle, verbosity, out);
+                  }  
     }
 
     /**
@@ -156,14 +159,36 @@ public class ProductionSimulation implements Simulation {
         }
         out.println("Simulation completed at time-step " + currentCycle);
     }
+
+     @Override
+     public void connect(String src, String dst) {
+       Building source = findBuilding(src);
+       Building target = findBuilding(dst);
+
+    // check if buildings exist
+       if (source == null) {
+         out.println("Error: building '" + src + "' not found.");
+         return;
+       }
+       if (target == null) {
+         out.println("Error: building '" + dst + "' not found.");
+         return;
+       }
+       // store connection
+       connections.putIfAbsent(src, new ArrayList<>());
+       connections.get(src).add(dst);
+    // temporary behavior (before real road logic)
+       out.println("[connect] " + src + " -> " + dst);
+     }
+  
 //some helpers
     /**
      * Executes one simulation time step: tick all buildings, deliver completions,
      * then try to start new work on each building.
      */
     private void advanceCycle() {
-        currentCycle++;
 
+        currentCycle++;
         // Phase 1: tick and collect completions (in input-file order)
         List<CompletedWork> completions = new ArrayList<>();
         for (Building b : buildings) {
@@ -201,9 +226,9 @@ public class ProductionSimulation implements Simulation {
         }
 
         // Phase 3: try to start work on the next ready order
-        for (Building b : buildings) {
-            b.tryStartWork(currentCycle, verbosity, out);
-        }
+         for (Building b : buildings) {
+                    b.tryStartWork(currentCycle, verbosity, out);
+                }
     }
 
     /**
@@ -233,4 +258,8 @@ public class ProductionSimulation implements Simulation {
             this.order = order;
         }
     }
+
+  public List<Building> getBuildings() {
+    return buildings;
+}
 }
