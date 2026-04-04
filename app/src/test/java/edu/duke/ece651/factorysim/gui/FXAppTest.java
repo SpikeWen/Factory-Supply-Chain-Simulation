@@ -200,7 +200,7 @@ class FXAppTest {
         assertTrue(true);
     }
 
-    @Test
+   @Test
     void testStartAndUI() throws Exception {
         DummySimulation sim = new DummySimulation();
         TestFXApp app = new TestFXApp(
@@ -255,6 +255,7 @@ class FXAppTest {
         assertEquals(5, sim.stepCount);
         assertEquals(1, sim.connectCount);
     }
+
 
     @Test
     void testMain() {
