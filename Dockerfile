@@ -18,6 +18,8 @@ RUN apt-get update && apt-get -yq dist-upgrade \
      unzip \
      openjdk-21-jdk-headless \
      libharfbuzz0b \
+     libpangoft2-1.0-0 \
+     libpango-1.0-0 \
      fontconfig \
      libfreetype6 \
      emacs-nox \
