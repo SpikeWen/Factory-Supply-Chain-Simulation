@@ -34,6 +34,7 @@ public class FXApp extends Application {
 
     @Override
     public void start(Stage stage) {
+     
         String inputFile = resolveInputFile();
         controller = createController(inputFile);
         buildUI(stage);
@@ -295,7 +296,10 @@ public class FXApp extends Application {
     }
 
     public static void main(String[] args) {
-        if (System.getProperty("test.env") != null) return;
-        launch();
+      if (System.getenv("CI") != null) return;
+      if (System.getProperty("test.env") != null) {
+        return;
+      }
+    launch(args);
     }
 }
