@@ -37,19 +37,6 @@ public class FXApp extends Application {
         String inputFile = resolveInputFile();
     controller = createController(inputFile);
 
-    if (System.getenv("CI") != null) {
-        mapPane = new Pane();
-        connections = new ArrayList<>();
-        buildingNodes = new HashMap<>();
-        srcBox = new ComboBox<>();
-        dstBox = new ComboBox<>();
-        requestBox = new ComboBox<>();
-
-        initDropdowns();
-        drawBuildings();
-        return;
-    }
-
     buildUI(stage);
     }
 
@@ -309,7 +296,6 @@ public class FXApp extends Application {
     }
 
     public static void main(String[] args) {
-      if (System.getenv("CI") != null) return;
       if (System.getProperty("test.env") != null) {
         return;
       }
