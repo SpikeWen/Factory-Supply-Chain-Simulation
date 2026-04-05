@@ -1,0 +1,30 @@
+{
+  "types": [],
+  "buildings": [
+    {
+      "name": "S",
+      "stores": "bolt",
+      "capacity": 4,
+      "priority": 1.5,
+      "x": 12,
+      "y": 8,
+      "sources": [
+        "B"
+      ]
+    },
+    {
+      "name": "B",
+      "mine": "bolt",
+      "x": 2,
+      "y": 2,
+      "sources": []
+    }
+  ],
+  "recipes": [
+    {
+      "output": "bolt",
+      "ingredients": {},
+      "latency": 1
+    }
+  ]
+}
