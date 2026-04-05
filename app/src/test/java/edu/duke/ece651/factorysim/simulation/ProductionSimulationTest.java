@@ -190,6 +190,20 @@ class ProductionSimulationTest {
         assertTrue(output.contains("Simulation completed at time-step 2"));
     }
 
+    // connect – error cases
+
+    @Test
+    void testConnectUnknownSrcPrintsError() {
+        sim.connect("no-such", "Ha");
+        assertTrue(outBuf.toString().contains("not found"));
+    }
+
+    @Test
+    void testConnectUnknownDstPrintsError() {
+        sim.connect("M", "no-such");
+        assertTrue(outBuf.toString().contains("not found"));
+    }
+
     @Test
     void testConnectUnknownSourcePrintsError() {
         sim.connect("missing", "Ha");
@@ -202,9 +216,72 @@ class ProductionSimulationTest {
         assertTrue(outBuf.toString().contains("Error: building 'missing' not found."));
     }
 
+    // connect – valid
+
+    @Test
+    void testConnectValidPrintsSuccessMessage() {
+        sim.connect("M", "Ha");
+        assertTrue(outBuf.toString().contains("[connect]"));
+        assertTrue(outBuf.toString().contains("M -> Ha"));
+    }
+
     @Test
     void testConnectSuccessPrintsConnectionMessage() {
         sim.connect("M", "Ha");
         assertTrue(outBuf.toString().contains("[connect] M -> Ha"));
+    }
+
+    @Test
+    void testConnectImpossiblePathPrintsError() {
+        Mine wall1 = new Mine("w1", ironRecipe); wall1.setLocation(-1, 0);
+        Mine wall2 = new Mine("w2", ironRecipe); wall2.setLocation( 1, 0);
+        Mine wall3 = new Mine("w3", ironRecipe); wall3.setLocation( 0,-1);
+        Mine wall4 = new Mine("w4", ironRecipe); wall4.setLocation( 0, 1);
+
+        FactoryType ft = new FactoryType("T", List.of("handle"));
+        Factory iso = new Factory("Iso", ft, List.of(), registry);
+        iso.setLocation(5, 0);
+
+        ProductionSimulation blockedSim = new ProductionSimulation(
+                List.of(ironMine, iso, wall1, wall2, wall3, wall4), registry, out);
+
+        outBuf.reset();
+        blockedSim.connect("M", "Iso");
+        assertTrue(outBuf.toString().contains("Error: cannot connect"));
+    }
+
+    // transit latency
+
+    @Test
+    void testTransitLatencyDelaysDelivery() {
+        ironMine.setLocation(0, 0);
+        handleFactory.setLocation(0, 3);
+
+        ProductionSimulation farSim = new ProductionSimulation(
+                List.of(ironMine, handleFactory), registry, out);
+
+        farSim.setVerbosity(1);
+        farSim.request("handle", "Ha");
+
+        farSim.step(2);
+        assertFalse(outBuf.toString().contains("[ingredient delivered]"));
+
+        farSim.step(1);
+        assertTrue(outBuf.toString().contains("[ingredient delivered]") ||
+                   outBuf.toString().contains("[in transit]"));
+    }
+
+    @Test
+    void testInTransitMessagePrintedAtVerbosity1() {
+        ironMine.setLocation(0, 0);
+        handleFactory.setLocation(0, 3);
+
+        ProductionSimulation farSim = new ProductionSimulation(
+                List.of(ironMine, handleFactory), registry, out);
+
+        farSim.setVerbosity(1);
+        farSim.request("handle", "Ha");
+        farSim.step(1);
+        assertTrue(outBuf.toString().contains("[in transit]"));
     }
 }
