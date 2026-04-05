@@ -204,7 +204,19 @@ class ProductionSimulationTest {
         assertTrue(outBuf.toString().contains("not found"));
     }
 
-    // connect – valid (buildings at default position 0,0 → adjacent → latency 0)
+    @Test
+    void testConnectUnknownSourcePrintsError() {
+        sim.connect("missing", "Ha");
+        assertTrue(outBuf.toString().contains("Error: building 'missing' not found."));
+    }
+
+    @Test
+    void testConnectUnknownDestinationPrintsError() {
+        sim.connect("M", "missing");
+        assertTrue(outBuf.toString().contains("Error: building 'missing' not found."));
+    }
+
+    // connect – valid
 
     @Test
     void testConnectValidPrintsSuccessMessage() {
@@ -214,14 +226,18 @@ class ProductionSimulationTest {
     }
 
     @Test
+    void testConnectSuccessPrintsConnectionMessage() {
+        sim.connect("M", "Ha");
+        assertTrue(outBuf.toString().contains("[connect] M -> Ha"));
+    }
+
+    @Test
     void testConnectImpossiblePathPrintsError() {
-        // Surround ironMine (0,0) with wall buildings so no path can leave it.
         Mine wall1 = new Mine("w1", ironRecipe); wall1.setLocation(-1, 0);
         Mine wall2 = new Mine("w2", ironRecipe); wall2.setLocation( 1, 0);
         Mine wall3 = new Mine("w3", ironRecipe); wall3.setLocation( 0,-1);
         Mine wall4 = new Mine("w4", ironRecipe); wall4.setLocation( 0, 1);
 
-        // Destination has no sources, so constructor won't try to connect M→Iso.
         FactoryType ft = new FactoryType("T", List.of("handle"));
         Factory iso = new Factory("Iso", ft, List.of(), registry);
         iso.setLocation(5, 0);
@@ -230,15 +246,14 @@ class ProductionSimulationTest {
                 List.of(ironMine, iso, wall1, wall2, wall3, wall4), registry, out);
 
         outBuf.reset();
-        blockedSim.connect("M", "Iso"); // M is surrounded → no path → catch block
+        blockedSim.connect("M", "Iso");
         assertTrue(outBuf.toString().contains("Error: cannot connect"));
     }
 
-    // transit latency: buildings placed at non-adjacent positions
+    // transit latency
 
     @Test
     void testTransitLatencyDelaysDelivery() {
-        // Place mine at (0,0) and factory at (0,3) → 2 road tiles between them → latency 2.
         ironMine.setLocation(0, 0);
         handleFactory.setLocation(0, 3);
 
@@ -248,12 +263,10 @@ class ProductionSimulationTest {
         farSim.setVerbosity(1);
         farSim.request("handle", "Ha");
 
-        // iron latency = 1, completes at cycle 1; then 2 cycles in transit → delivered at cycle 3
         farSim.step(2);
-        // Item should still be in transit at cycle 2
         assertFalse(outBuf.toString().contains("[ingredient delivered]"));
 
-        farSim.step(1); // cycle 3: delivery arrives
+        farSim.step(1);
         assertTrue(outBuf.toString().contains("[ingredient delivered]") ||
                    outBuf.toString().contains("[in transit]"));
     }
@@ -268,7 +281,7 @@ class ProductionSimulationTest {
 
         farSim.setVerbosity(1);
         farSim.request("handle", "Ha");
-        farSim.step(1); // iron completes, enters transit
+        farSim.step(1);
         assertTrue(outBuf.toString().contains("[in transit]"));
     }
 }
