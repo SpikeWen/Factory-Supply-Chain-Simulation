@@ -6,6 +6,7 @@ import edu.duke.ece651.factorysim.model.Building;
 import edu.duke.ece651.factorysim.model.Order;
 import edu.duke.ece651.factorysim.model.Mine;
 import edu.duke.ece651.factorysim.model.Factory;
+import edu.duke.ece651.factorysim.model.Storage;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import java.io.ByteArrayOutputStream;
@@ -97,7 +98,8 @@ class ProductionSimulationTest {
     @Test
     void testSecondRequestRegisteredCorrectlyWhenQueueNonEmpty() {
         // First request adds order 0 to M's queue; second adds order 1.
-        // The loop in request() must skip order 0 before finding order 1 (covers line 115 false branch).
+        // The loop in request() must skip order 0 before finding order 1 (covers line
+        // 115 false branch).
         sim.request("iron", "M");
         sim.request("iron", "M");
         sim.finish();
@@ -112,7 +114,6 @@ class ProductionSimulationTest {
         sim.step(3);
         assertEquals(3, sim.getCurrentCycle());
     }
-
 
     @Test
     void testStepCompletesIronOrder() {
@@ -170,5 +171,22 @@ class ProductionSimulationTest {
         sim.request("handle", "Ha");
         sim.step(1); // iron delivered → handle is ready
         assertTrue(outBuf.toString().contains("is ready"));
+    }
+
+    @Test
+    void testStorageUserRequestCompletesAfterDelayedStorageShipment() {
+        Recipe boltRecipe = new Recipe("bolt", new HashMap<>(), 1);
+        Mine boltSource = new Mine("B", boltRecipe);
+        Storage boltStorage = new Storage("S", "bolt", 5, 1.0, List.of(boltSource));
+        Map<String, Recipe> boltRegistry = new HashMap<>();
+        boltRegistry.put("bolt", boltRecipe);
+        ProductionSimulation storageSim = new ProductionSimulation(List.of(boltSource, boltStorage), boltRegistry, out);
+
+        storageSim.request("bolt", "S");
+        storageSim.finish();
+
+        String output = outBuf.toString();
+        assertTrue(output.contains("Order 0 completed (bolt) at time 2"));
+        assertTrue(output.contains("Simulation completed at time-step 2"));
     }
 }

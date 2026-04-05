@@ -15,18 +15,20 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
- * Unit tests for {@link Storage}.
+ * Unit tests for group-of-3 storage behavior.
  */
 class StorageTest {
     private Storage storage;
     private Mine boltMine;
+    private Mine requester;
     private ByteArrayOutputStream outBuf;
     private PrintStream out;
 
     @BeforeEach
     void setUp() {
         boltMine = new Mine("Bolt Mine", new Recipe("bolt", new HashMap<>(), 1));
-        storage = new Storage("Bolt Storage", "bolt", 100, 1.5, List.of(boltMine));
+        requester = new Mine("Requester", new Recipe("gear", new HashMap<>(), 1));
+        storage = new Storage("Bolt Storage", "bolt", 4, 1.0, List.of(boltMine));
         outBuf = new ByteArrayOutputStream();
         out = new PrintStream(outBuf);
     }
@@ -34,8 +36,10 @@ class StorageTest {
     @Test
     void testGetters() {
         assertEquals("bolt", storage.getStoredItem());
-        assertEquals(100, storage.getCapacity());
-        assertEquals(1.5, storage.getPriority());
+        assertEquals(4, storage.getCapacity());
+        assertEquals(1.0, storage.getPriority());
+        assertEquals(0, storage.getStockCount());
+        assertEquals(0, storage.getOutstandingSourceRequests());
         assertEquals(List.of(boltMine), storage.getSources());
     }
 
@@ -55,29 +59,192 @@ class StorageTest {
     }
 
     @Test
-    void testProcessRequestAddsOrder() {
-        int[] counter = {0};
-        storage.processRequest("bolt", null, counter, 0, 0, out);
+    void testProcessRequestWithoutStockQueuesAndRequestsSource() {
+        int[] counter = { 0 };
 
-        assertEquals(1, counter[0]);
+        storage.processRequest("bolt", requester, counter, 0, 1, out);
+
+        assertEquals(2, counter[0]);
+        assertEquals(1, storage.getOrderQueue().size());
+        assertEquals(1, storage.getWaitingRequestCount());
         assertEquals(1, storage.getQueueSize());
-        assertEquals("bolt", storage.getOrderQueue().get(0).getItemName());
+        assertEquals(1, storage.getOutstandingSourceRequests());
+        assertEquals(1, boltMine.getQueueSize());
+        assertTrue(outBuf.toString().contains("[ingredient assignment]: bolt assigned to Bolt Storage"));
     }
 
     @Test
-    void testProcessRequestPrintsAssignmentForRequester() {
-        int[] counter = {0};
-        storage.processRequest("bolt", boltMine, counter, 0, 1, out);
+    void testProcessRequestWithoutAnySourceLeavesRequestQueued() {
+        Storage noSourceStorage = new Storage("No Source", "bolt", 4, 1.0, List.of());
+        int[] counter = { 0 };
 
-        assertTrue(outBuf.toString().contains("[ingredient assignment]: bolt assigned to Bolt Storage"));
-        assertTrue(outBuf.toString().contains("to deliver to Bolt Mine"));
+        noSourceStorage.processRequest("bolt", requester, counter, 0, 0, out);
+
+        assertEquals(1, counter[0]);
+        assertEquals(1, noSourceStorage.getOrderQueue().size());
+        assertEquals(1, noSourceStorage.getWaitingRequestCount());
+        assertEquals(0, noSourceStorage.getOutstandingSourceRequests());
+    }
+
+    @Test
+    void testReceiveItemBecomesAvailableNextCycle() {
+        storage.receiveItem("bolt", 2, 3);
+
+        storage.onCycleStart(3);
+        assertEquals(0, storage.getStockCount());
+
+        storage.onCycleStart(4);
+        assertEquals(2, storage.getStockCount());
+        assertEquals(-2, storage.getQueueSize());
+    }
+
+    @Test
+    void testReceiveItemUsingCurrentCycleOverload() {
+        storage.onCycleStart(5);
+        storage.receiveItem("bolt", 2);
+
+        storage.onCycleStart(5);
+        assertEquals(0, storage.getStockCount());
+
+        storage.onCycleStart(6);
+        assertEquals(2, storage.getStockCount());
+    }
+
+    @Test
+    void testRequestFromStockShipsOnNextCycle() {
+        int[] counter = { 0 };
+        storage.receiveItem("bolt", 1, 0);
+        storage.onCycleStart(1);
+
+        storage.processRequest("bolt", requester, counter, 1, 0, out);
+
+        assertEquals(0, storage.getStockCount());
+        assertEquals(0, storage.getWaitingRequestCount());
+        assertEquals(1, storage.getOrderQueue().size());
+
+        storage.onCycleStart(2);
+        List<Order> completed = storage.tickCompletedOrders();
+
+        assertEquals(1, completed.size());
+        assertEquals("bolt", completed.get(0).getItemName());
+        assertEquals(requester, completed.get(0).getRequester());
+        assertEquals(0, storage.getOrderQueue().size());
+    }
+
+    @Test
+    void testWaitingRequestShipsWhenArrivalMatures() {
+        int[] counter = { 0 };
+        storage.processRequest("bolt", requester, counter, 0, 0, out);
+        storage.receiveItem("bolt", 1, 1);
+
+        storage.onCycleStart(2);
+        List<Order> completed = storage.tickCompletedOrders();
+
+        assertEquals(1, completed.size());
+        assertEquals(0, storage.getOrderQueue().size());
+        assertEquals(0, storage.getStockCount());
+    }
+
+    @Test
+    void testMultipleRequestsCanShipSameCycle() {
+        int[] counter = { 0 };
+        storage.receiveItem("bolt", 3, 0);
+        storage.onCycleStart(1);
+
+        storage.processRequest("bolt", requester, counter, 1, 0, out);
+        storage.processRequest("bolt", requester, counter, 1, 0, out);
+        storage.processRequest("bolt", requester, counter, 1, 0, out);
+
+        storage.onCycleStart(2);
+        List<Order> completed = storage.tickCompletedOrders();
+
+        assertEquals(3, completed.size());
+        assertEquals(0, storage.getOrderQueue().size());
+        assertEquals(0, storage.getStockCount());
+    }
+
+    @Test
+    void testOnCycleStartSkipsAlreadyScheduledOrders() {
+        int[] counter = { 0 };
+        storage.receiveItem("bolt", 2, 0);
+        storage.onCycleStart(1);
+        storage.processRequest("bolt", requester, counter, 1, 0, out);
+        storage.receiveItem("bolt", 1, 1);
+
+        storage.onCycleStart(2);
+        List<Order> completed = storage.tickCompletedOrders();
+
+        assertEquals(1, completed.size());
+        assertEquals(2, storage.getStockCount());
+        assertEquals(0, storage.getOrderQueue().size());
+    }
+
+    @Test
+    void testPeriodicRefillUsesFrequencyRule() {
+        int[] counter = { 0 };
+
+        storage.performCycleMaintenance(counter, 3, 0, out);
+        assertEquals(0, boltMine.getQueueSize());
+
+        storage.performCycleMaintenance(counter, 4, 0, out);
+        assertEquals(1, storage.getOutstandingSourceRequests());
+        assertEquals(1, boltMine.getQueueSize());
+    }
+
+    @Test
+    void testPeriodicRefillDoesNothingWithoutSources() {
+        Storage noSourceStorage = new Storage("No Source", "bolt", 4, 1.0, List.of());
+        int[] counter = { 0 };
+
+        noSourceStorage.performCycleMaintenance(counter, 4, 0, out);
+
+        assertEquals(0, noSourceStorage.getOutstandingSourceRequests());
+        assertEquals(0, noSourceStorage.getOrderQueue().size());
+    }
+
+    @Test
+    void testPeriodicRefillDoesNothingWhenRemainingSpaceIsZero() {
+        int[] counter = { 0 };
+        storage.receiveItem("bolt", 4, 0);
+        storage.onCycleStart(1);
+
+        storage.performCycleMaintenance(counter, 4, 0, out);
+
+        assertEquals(4, storage.getStockCount());
+        assertEquals(0, storage.getOutstandingSourceRequests());
+        assertEquals(0, boltMine.getQueueSize());
+    }
+
+    @Test
+    void testReadyReportsAlwaysEmpty() {
+        int[] counter = { 0 };
+        storage.processRequest("bolt", requester, counter, 0, 0, out);
+
+        assertTrue(storage.getReadyOrderReports().isEmpty());
+    }
+
+    @Test
+    void testTryStartWorkDoesNothing() {
+        int[] counter = { 0 };
+        storage.processRequest("bolt", requester, counter, 0, 0, out);
+
+        storage.tryStartWork(0, 2, out);
+
+        assertEquals(1, storage.getOrderQueue().size());
     }
 
     @Test
     void testProcessRequestWrongItemThrows() {
-        int[] counter = {0};
+        int[] counter = { 0 };
         IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
                 () -> storage.processRequest("gear", null, counter, 0, 0, out));
         assertEquals("Storage 'Bolt Storage' cannot provide 'gear'", exception.getMessage());
+    }
+
+    @Test
+    void testReceiveWrongItemThrows() {
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> storage.receiveItem("gear", 1, 0));
+        assertEquals("Storage 'Bolt Storage' cannot receive 'gear'", exception.getMessage());
     }
 }

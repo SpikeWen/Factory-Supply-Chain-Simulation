@@ -1,36 +1,51 @@
 package edu.duke.ece651.factorysim.model;
 
 import java.io.PrintStream;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /**
- * A storage building supplies one configured item and can also act as a source.
- *
- * <p>This phase-2 runtime hook stores the item name, capacity, and priority so
- * the loader and GUI can work with storage buildings. For now it behaves like a
- * simple one-cycle supplier of its configured item.
+ * A group-of-3 phase-2 storage building.
  */
 public class Storage extends Building {
     private final String storedItem;
     private final int capacity;
     private final double priority;
 
+    private int stockCount;
+    private int currentCycle;
+    private int outstandingSourceRequests;
+    private final Map<Integer, Integer> arrivalsByCycle;
+    private final Map<Integer, List<Order>> shipmentsByCycle;
+    private final Set<Order> scheduledOrders;
+
     /**
      * Creates a storage building.
      *
-     * @param name is the unique building name
-     * @param storedItem is the item stored by this storage building
-     * @param capacity is the storage capacity
-     * @param priority is the storage priority
-     * @param sources is the ordered source list
+     * @param name       is the unique storage name
+     * @param storedItem is the item this storage holds
+     * @param capacity   is the maximum stock capacity
+     * @param priority   is the refill aggressiveness parameter
+     * @param sources    is the ordered source list
      */
     public Storage(String name, String storedItem, int capacity,
-                   double priority, List<Building> sources) {
+            double priority, List<Building> sources) {
         super(name, sources);
         this.storedItem = storedItem;
         this.capacity = capacity;
         this.priority = priority;
+        this.stockCount = 0;
+        this.currentCycle = 0;
+        this.outstandingSourceRequests = 0;
+        this.arrivalsByCycle = new HashMap<>();
+        this.shipmentsByCycle = new LinkedHashMap<>();
+        this.scheduledOrders = new HashSet<>();
     }
 
     /**
@@ -43,7 +58,7 @@ public class Storage extends Building {
     }
 
     /**
-     * Gets the storage capacity.
+     * Gets the maximum capacity.
      *
      * @return the storage capacity
      */
@@ -54,16 +69,41 @@ public class Storage extends Building {
     /**
      * Gets the storage priority.
      *
-     * @return the storage priority
+     * @return the priority parameter
      */
     public double getPriority() {
         return priority;
     }
 
     /**
-     * {@inheritDoc}
+     * Gets the currently available stock count.
      *
-     * <p>A storage building can only supply its configured stored item.
+     * @return items currently available for shipment
+     */
+    public int getStockCount() {
+        return stockCount;
+    }
+
+    /**
+     * Gets the number of outstanding requests sent to sources.
+     *
+     * @return outstanding source requests
+     */
+    public int getOutstandingSourceRequests() {
+        return outstandingSourceRequests;
+    }
+
+    /**
+     * Returns how many requests are still waiting for stock.
+     *
+     * @return unscheduled waiting request count
+     */
+    public int getWaitingRequestCount() {
+        return orderQueue.size() - scheduledOrders.size();
+    }
+
+    /**
+     * {@inheritDoc}
      */
     @Override
     public boolean canProduce(String itemName) {
@@ -73,7 +113,8 @@ public class Storage extends Building {
     /**
      * {@inheritDoc}
      *
-     * <p>Storage does not own a production recipe, so this always returns {@code null}.
+     * <p>
+     * Storage is not recipe-based.
      */
     @Override
     public Recipe getRecipeFor(String itemName) {
@@ -83,13 +124,39 @@ public class Storage extends Building {
     /**
      * {@inheritDoc}
      *
-     * <p>For the current phase-2 runtime hook, storage behaves like a simple
-     * one-cycle supplier of its configured item.
+     * <p>
+     * With stock on hand, qlen treats storage as a negative queue.
+     */
+    @Override
+    public int getQueueSize() {
+        if (stockCount > 0) {
+            return -stockCount;
+        }
+        return getWaitingRequestCount();
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>
+     * Storage does not use recipe-ready reporting.
+     */
+    @Override
+    public List<String> getReadyOrderReports() {
+        return Collections.emptyList();
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>
+     * Requests ship next cycle from stock; otherwise they queue and trigger
+     * a source request.
      */
     @Override
     public void processRequest(String itemName, Building requester,
-                               int[] counter, int cycleNum,
-                               int verbosity, PrintStream out) {
+            int[] counter, int cycleNum,
+            int verbosity, PrintStream out) {
         if (!canProduce(itemName)) {
             throw new IllegalArgumentException(
                     "Storage '" + name + "' cannot provide '" + itemName + "'");
@@ -104,5 +171,168 @@ public class Storage extends Building {
         Order order = new Order(counter[0]++, itemName, requester,
                 Collections.emptyMap(), 1);
         orderQueue.add(order);
+
+        if (stockCount > 0) {
+            stockCount--;
+            scheduleDelivery(order, cycleNum + 1);
+            return;
+        }
+
+        requestOneFromSource(counter, cycleNum, verbosity, out);
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>
+     * Delivered items become available one cycle later.
+     */
+    @Override
+    public void receiveItem(String itemName, int count, int cycleNum) {
+        if (!storedItem.equals(itemName)) {
+            throw new IllegalArgumentException(
+                    "Storage '" + name + "' cannot receive '" + itemName + "'");
+        }
+        arrivalsByCycle.merge(cycleNum + 1, count, Integer::sum);
+        outstandingSourceRequests = Math.max(0, outstandingSourceRequests - count);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public void receiveItem(String itemName, int count) {
+        receiveItem(itemName, count, currentCycle);
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>
+     * Moves matured arrivals into stock and schedules queued shipments.
+     */
+    @Override
+    public void onCycleStart(int cycleNum) {
+        this.currentCycle = cycleNum;
+        Integer newlyAvailable = arrivalsByCycle.remove(cycleNum);
+        if (newlyAvailable != null) {
+            stockCount += newlyAvailable;
+        }
+        scheduleQueuedRequests(cycleNum);
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>
+     * Storage may complete multiple shipments in one cycle.
+     */
+    @Override
+    public List<Order> tickCompletedOrders() {
+        List<Order> shipments = shipmentsByCycle.remove(currentCycle);
+        if (shipments == null || shipments.isEmpty()) {
+            return Collections.emptyList();
+        }
+
+        for (Order order : shipments) {
+            orderQueue.remove(order);
+            scheduledOrders.remove(order);
+        }
+        return new ArrayList<>(shipments);
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>
+     * Storage does not use the single-active-order model.
+     */
+    @Override
+    public void tryStartWork(int cycleNum, int verbosity, PrintStream out) {
+        // Storage ships through tickCompletedOrders and does not start work here.
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>
+     * Storage periodically refills from its sources.
+     */
+    @Override
+    public void performCycleMaintenance(int[] counter, int cycleNum,
+            int verbosity, PrintStream out) {
+        if (sources.isEmpty()) {
+            return;
+        }
+
+        int remainingSpace = capacity - stockCount
+                - outstandingSourceRequests + getWaitingRequestCount();
+        if (remainingSpace <= 0) {
+            return;
+        }
+
+        int frequency = computeRefillFrequency(remainingSpace);
+        if (cycleNum % frequency == 0) {
+            requestOneFromSource(counter, cycleNum, verbosity, out);
+        }
+    }
+
+    /**
+     * Schedules as many waiting requests as current stock allows.
+     *
+     * @param deliveryCycle is the cycle on which the scheduled requests should ship
+     */
+    private void scheduleQueuedRequests(int deliveryCycle) {
+        for (Order order : orderQueue) {
+            if (stockCount == 0) {
+                return;
+            }
+            if (scheduledOrders.contains(order)) {
+                continue;
+            }
+            stockCount--;
+            scheduleDelivery(order, deliveryCycle);
+        }
+    }
+
+    /**
+     * Records one future shipment.
+     *
+     * @param order         is the request being scheduled
+     * @param deliveryCycle is the cycle on which it will ship
+     */
+    private void scheduleDelivery(Order order, int deliveryCycle) {
+        scheduledOrders.add(order);
+        shipmentsByCycle.computeIfAbsent(deliveryCycle, ignored -> new ArrayList<>()).add(order);
+    }
+
+    /**
+     * Requests one stored item from the best qlen source.
+     *
+     * @param counter   is the shared global order counter
+     * @param cycleNum  is the current cycle number
+     * @param verbosity is the current verbosity level
+     * @param out       is the simulation output stream
+     */
+    private void requestOneFromSource(int[] counter, int cycleNum,
+            int verbosity, PrintStream out) {
+        Building source = selectSource(storedItem);
+        if (source == null) {
+            return;
+        }
+        outstandingSourceRequests++;
+        source.processRequest(storedItem, this, counter, cycleNum, verbosity, out);
+    }
+
+    /**
+     * Computes the refill frequency {@code ceil(T^2 / (R * P))}.
+     *
+     * @param remainingSpace is R from the project specification
+     * @return refill frequency in cycles
+     */
+    private int computeRefillFrequency(int remainingSpace) {
+        double numerator = (double) capacity * (double) capacity;
+        double denominator = remainingSpace * priority;
+        return Math.max(1, (int) Math.ceil(numerator / denominator));
     }
 }

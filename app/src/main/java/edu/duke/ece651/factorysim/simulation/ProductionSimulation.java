@@ -11,38 +11,44 @@ import edu.duke.ece651.factorysim.model.Order;
 import edu.duke.ece651.factorysim.model.Recipe;
 
 /**
- * Core runtime of the factory simulation. Holds buildings in JSON input-file order,
- * tracks the global order counter and current cycle, and drives each time step:
- * tick work, deliver completions, start new work.
+ * Core runtime for the factory simulation.
  */
 public class ProductionSimulation implements Simulation {
 
-    /** Buildings in JSON input-file order (determines output ordering at verbosity 1+). */
+    /**
+     * Buildings in JSON input-file order (determines output ordering at verbosity
+     * 1+).
+     */
     private final List<Building> buildings;
 
     /** Global recipe registry (output name → Recipe). */
     private final Map<String, Recipe> recipeRegistry;
 
-    /** Global order counter; incremented for every Order created (including sub-orders). */
-    private final int[] orderCounter = {0};
+    /**
+     * Global order counter; incremented for every Order created (including
+     * sub-orders).
+     */
+    private final int[] orderCounter = { 0 };
 
     /** Current simulation time step. */
     private int currentCycle = 0;
 
     /**
-     * Pending user-requested orders that have not yet completed.
-     * Used by {@link #finish()} to determine when the simulation is done.
+     * Pending user-requested orders used by {@link #finish()}.
      */
     private final List<Order> pendingUserOrders = new ArrayList<>();
 
-    /** Current verbosity level (0 = completions only, 1 = + assignments/deliveries, 2 = + selections). */
+    /**
+     * Current verbosity level (0 = completions only, 1 = + assignments/deliveries,
+     * 2 = + selections).
+     */
     private int verbosity = 0;
 
     /** Output stream for all simulation messages. */
     private final PrintStream out;
 
-  // stores connections: source -> list of destinations
-  private Map<String, List<String>> connections = new HashMap<>();
+    // stores connections: source -> list of destinations
+    private Map<String, List<String>> connections = new HashMap<>();
 
     /**
      * Constructs a ProductionSimulation.
@@ -52,8 +58,8 @@ public class ProductionSimulation implements Simulation {
      * @param out            output stream for simulation messages
      */
     public ProductionSimulation(List<Building> buildings,
-                                Map<String, Recipe> recipeRegistry,
-                                PrintStream out) {
+            Map<String, Recipe> recipeRegistry,
+            PrintStream out) {
         this.buildings = new ArrayList<>(buildings);
         this.recipeRegistry = recipeRegistry;
         this.out = out;
@@ -91,11 +97,13 @@ public class ProductionSimulation implements Simulation {
     /**
      * {@inheritDoc}
      *
-     * <p>Finds the named building, validates that it can produce the item, and
+     * <p>
+     * Finds the named building, validates that it can produce the item, and
      * initiates the depth-first ingredient-assignment traversal.
      *
      * @throws IllegalArgumentException if the building name is not found, the
-     *         recipe name is not found, or the building cannot produce the item
+     *                                  recipe name is not found, or the building
+     *                                  cannot produce the item
      */
     @Override
     public void request(String item, String buildingName) {
@@ -125,15 +133,16 @@ public class ProductionSimulation implements Simulation {
                 break;
             }
         }
-         for (Building b : buildings) {
-                      b.tryStartWork(currentCycle, verbosity, out);
-                  }  
+        for (Building b : buildings) {
+            b.tryStartWork(currentCycle, verbosity, out);
+        }
     }
 
     /**
      * {@inheritDoc}
      *
-     * <p>Advances the simulation by {@code n} time steps, printing completion
+     * <p>
+     * Advances the simulation by {@code n} time steps, printing completion
      * messages for any user-requested orders that finish during those steps.
      * After all steps, prints the updated prompt {@code "<cycle>>"}.
      */
@@ -142,14 +151,15 @@ public class ProductionSimulation implements Simulation {
         for (int i = 0; i < n; i++) {
             advanceCycle();
         }
-        
+
     }
 
     /**
      * {@inheritDoc}
      *
-     * <p>Runs the simulation until all user-requested orders have been completed,
-     * then prints the completion message and exits.  If there are no pending
+     * <p>
+     * Runs the simulation until all user-requested orders have been completed,
+     * then prints the completion message and exits. If there are no pending
      * user orders, exits immediately.
      */
     @Override
@@ -160,40 +170,42 @@ public class ProductionSimulation implements Simulation {
         out.println("Simulation completed at time-step " + currentCycle);
     }
 
-     @Override
-     public void connect(String src, String dst) {
-       Building source = findBuilding(src);
-       Building target = findBuilding(dst);
+    @Override
+    public void connect(String src, String dst) {
+        Building source = findBuilding(src);
+        Building target = findBuilding(dst);
 
-    // check if buildings exist
-       if (source == null) {
-         out.println("Error: building '" + src + "' not found.");
-         return;
-       }
-       if (target == null) {
-         out.println("Error: building '" + dst + "' not found.");
-         return;
-       }
-       // store connection
-       connections.putIfAbsent(src, new ArrayList<>());
-       connections.get(src).add(dst);
-    // temporary behavior (before real road logic)
-       out.println("[connect] " + src + " -> " + dst);
-     }
-  
-//some helpers
+        // check if buildings exist
+        if (source == null) {
+            out.println("Error: building '" + src + "' not found.");
+            return;
+        }
+        if (target == null) {
+            out.println("Error: building '" + dst + "' not found.");
+            return;
+        }
+        // store connection
+        connections.putIfAbsent(src, new ArrayList<>());
+        connections.get(src).add(dst);
+        // temporary behavior (before real road logic)
+        out.println("[connect] " + src + " -> " + dst);
+    }
+
+    // some helpers
     /**
-     * Executes one simulation time step: tick all buildings, deliver completions,
-     * then try to start new work on each building.
+     * Executes one simulation cycle.
      */
     private void advanceCycle() {
 
         currentCycle++;
+        for (Building b : buildings) {
+            b.onCycleStart(currentCycle);
+        }
+
         // Phase 1: tick and collect completions (in input-file order)
         List<CompletedWork> completions = new ArrayList<>();
         for (Building b : buildings) {
-            Order completed = b.tickWork();
-            if (completed != null) {
+            for (Order completed : b.tickCompletedOrders()) {
                 completions.add(new CompletedWork(b, completed));
             }
         }
@@ -212,7 +224,7 @@ public class ProductionSimulation implements Simulation {
             } else {
                 // Deliver to the requesting building's storage
                 Building requester = order.getRequester();
-                requester.receiveItem(order.getItemName(), 1);
+                requester.receiveItem(order.getItemName(), 1, currentCycle);
                 if (verbosity >= 1) {
                     out.println("[ingredient delivered]: " + order.getItemName()
                             + " to " + requester.getName()
@@ -225,10 +237,15 @@ public class ProductionSimulation implements Simulation {
             }
         }
 
-        // Phase 3: try to start work on the next ready order
-         for (Building b : buildings) {
-                    b.tryStartWork(currentCycle, verbosity, out);
-                }
+        // Phase 3: per-cycle maintenance hooks
+        for (Building b : buildings) {
+            b.performCycleMaintenance(orderCounter, currentCycle, verbosity, out);
+        }
+
+        // Phase 4: try to start work on the next ready order
+        for (Building b : buildings) {
+            b.tryStartWork(currentCycle, verbosity, out);
+        }
     }
 
     /**
@@ -259,7 +276,7 @@ public class ProductionSimulation implements Simulation {
         }
     }
 
-  public List<Building> getBuildings() {
-    return buildings;
-}
+    public List<Building> getBuildings() {
+        return buildings;
+    }
 }

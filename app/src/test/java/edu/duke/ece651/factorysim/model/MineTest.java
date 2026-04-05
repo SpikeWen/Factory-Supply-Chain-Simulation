@@ -35,26 +35,31 @@ class MineTest {
     void testCanProduceMatchingItem() {
         assertTrue(ironMine.canProduce("iron"));
     }
+
     @Test
     void testCanProduceNonMatchingItem() {
         assertFalse(ironMine.canProduce("gold"));
     }
+
     @Test
     void testGetRecipeForMatchingItem() {
         assertSame(ironRecipe, ironMine.getRecipeFor("iron"));
     }
+
     @Test
     void testGetRecipeForNonMatchingItem() {
         assertNull(ironMine.getRecipeFor("gold"));
     }
+
     @Test
     void testGetRecipe() {
         assertSame(ironRecipe, ironMine.getRecipe());
     }
+
     // processRequest ,null means from user
     @Test
     void testProcessRequestUserNoOutput() {
-        int[] counter = {0};
+        int[] counter = { 0 };
         ironMine.processRequest("iron", null, counter, 0, 1, out);
 
         String output = outBuf.toString();
@@ -65,7 +70,7 @@ class MineTest {
 
     @Test
     void testProcessRequestAddsOrderToQueue() {
-        int[] counter = {0};
+        int[] counter = { 0 };
         ironMine.processRequest("iron", null, counter, 0, 0, out);
 
         assertEquals(1, ironMine.getQueueSize());
@@ -77,7 +82,7 @@ class MineTest {
         Mine coalMine = new Mine("coal mine", new Recipe("coal", new HashMap<>(), 2));
         Mine requesterMine = new Mine("dummy", ironRecipe); // stand-in requester
 
-        int[] counter = {5};
+        int[] counter = { 5 };
         ironMine.processRequest("iron", requesterMine, counter, 0, 1, out);
 
         String output = outBuf.toString().trim();
@@ -92,7 +97,7 @@ class MineTest {
     @Test
     void testProcessRequestIngredientVerbosity0NoOutput() {
         Mine requester = new Mine("dummy", ironRecipe);
-        int[] counter = {0};
+        int[] counter = { 0 };
         ironMine.processRequest("iron", requester, counter, 0, 0, out);
 
         assertTrue(outBuf.toString().isEmpty(),
@@ -101,14 +106,15 @@ class MineTest {
 
     @Test
     void testProcessRequestWrongItemThrows() {
-        int[] counter = {0};
+        int[] counter = { 0 };
         assertThrows(IllegalArgumentException.class,
                 () -> ironMine.processRequest("gold", null, counter, 0, 0, out));
     }
+
     // tickWork / tryStartWork – single order
     @Test
     void testSingleOrderLifecycle() {
-        int[] counter = {0};
+        int[] counter = { 0 };
         ironMine.processRequest("iron", null, counter, 0, 0, out);
 
         assertEquals(1, ironMine.getQueueSize());
@@ -125,7 +131,7 @@ class MineTest {
 
     @Test
     void testMultipleOrdersQueued() {
-        int[] counter = {0};
+        int[] counter = { 0 };
         ironMine.processRequest("iron", null, counter, 0, 0, out);
         ironMine.processRequest("iron", null, counter, 0, 0, out);
 
@@ -162,7 +168,7 @@ class MineTest {
 
     @Test
     void testGetReadyOrderReportsMineOrderAlwaysReady() {
-        int[] counter = {0};
+        int[] counter = { 0 };
         ironMine.processRequest("iron", null, counter, 0, 0, out);
 
         List<String> reports = ironMine.getReadyOrderReports();
@@ -203,7 +209,7 @@ class MineTest {
 
     @Test
     void testTryStartWorkAlreadyWorkingDoesNothing() {
-        int[] counter = {0};
+        int[] counter = { 0 };
         ironMine.processRequest("iron", null, counter, 0, 0, out);
         ironMine.tryStartWork(0, 0, out);
         assertNotNull(ironMine.currentWork);
@@ -216,7 +222,7 @@ class MineTest {
 
     @Test
     void testGetReadyOrderReportsSkipsActiveOrder() {
-        int[] counter = {0};
+        int[] counter = { 0 };
         ironMine.processRequest("iron", null, counter, 0, 0, out); // order 0
         ironMine.processRequest("iron", null, counter, 0, 0, out); // order 1
         ironMine.tryStartWork(0, 0, out); // start order 0 → currentWork = order 0

@@ -13,15 +13,18 @@ import java.util.Map;
  * Abstract base class for all runtime buildings in the factory simulation.
  * Each building holds a FIFO order queue, a storage map of delivered items,
  * and a reference to the currently active order.
- * Concrete subclasses: {@link Mine} (raw resources) and {@link Factory} (recipe-based).
- * Each time step: {@link #tickWork()} advances production, completed items are delivered,
- * then {@link #tryStartWork(int, int, PrintStream)} starts the next eligible order.
+ * Concrete subclasses: {@link Mine} (raw resources) and {@link Factory}
+ * (recipe-based).
+ * Each time step: {@link #tickWork()} advances production, completed items are
+ * delivered,
+ * then {@link #tryStartWork(int, int, PrintStream)} starts the next eligible
+ * order.
  */
 public abstract class Building {
-    protected final String name;//which is unique
+    protected final String name;// which is unique
 
     /**
-     * Source buildings in input-file order.  Order matters for tie-breaking
+     * Source buildings in input-file order. Order matters for tie-breaking
      * during the default "fewest-queue-items" source-selection policy.
      */
     protected final List<Building> sources;
@@ -35,7 +38,7 @@ public abstract class Building {
 
     /**
      * Items delivered to this building that are available to satisfy recipe
-     * ingredients.  Maps item name → count available.
+     * ingredients. Maps item name → count available.
      */
     protected final Map<String, Integer> storage;
 
@@ -115,7 +118,8 @@ public abstract class Building {
     }
 
     /**
-     * Returns the total number of orders in this building's queue (active + waiting).
+     * Returns the total number of orders in this building's queue (active +
+     * waiting).
      * Used by the fewest-queue-items source-selection policy.
      *
      * @return total queue length
@@ -161,18 +165,20 @@ public abstract class Building {
 
     /**
      * log printing when verbosity >=1(verbose=2)
-     * enqueues an {@link Order}, and recursively requests sub-ingredients depth-first.
+     * enqueues an {@link Order}, and recursively requests sub-ingredients
+     * depth-first.
      *
      * @param itemName  the item to produce
-     * @param requester the building that needs the item, or {@code null} for a user request
+     * @param requester the building that needs the item, or {@code null} for a user
+     *                  request
      * @param counter   one-element array holding the next order number to assign
      * @param cycleNum  current simulation cycle
      * @param verbosity current verbosity level
      * @param out       output stream for log messages
      */
     public abstract void processRequest(String itemName, Building requester,
-                                        int[] counter, int cycleNum,
-                                        int verbosity, PrintStream out);
+            int[] counter, int cycleNum,
+            int verbosity, PrintStream out);
 
     /**
      * Delivers a completed item into this building's storage.
@@ -185,22 +191,62 @@ public abstract class Building {
     }
 
     /**
+     * Delivers an item on a specific cycle.
+     *
+     * <p>
+     * The default behavior is immediate availability.
+     *
+     * @param itemName is the delivered item name
+     * @param count    is the quantity delivered
+     * @param cycleNum is the delivery cycle
+     */
+    public void receiveItem(String itemName, int count, int cycleNum) {
+        receiveItem(itemName, count);
+    }
+
+    /**
+     * Cycle-start hook.
+     *
+     * @param cycleNum is the current cycle number
+     */
+    public void onCycleStart(int cycleNum) {
+        // Default buildings do not need cycle-start logic.
+    }
+
+    /**
      * Advances the active order by one time step.
-     * Returns the completed {@link Order} if it finishes this step, or {@code null} if idle/in-progress.
+     * Returns the completed {@link Order} if it finishes this step, or {@code null}
+     * if idle/in-progress.
      */
     public Order tickWork() {
-    if (currentWork == null) {
+        if (currentWork == null) {
+            return null;
+        }
+        boolean done = currentWork.tick();
+        if (done) {
+            Order completed = currentWork;
+            orderQueue.removeFirst();
+            currentWork = null;
+            return completed;
+        }
         return null;
     }
-    boolean done = currentWork.tick();
-    if (done) {
-        Order completed = currentWork;
-        orderQueue.removeFirst();
-        currentWork = null;
-        return completed;
+
+    /**
+     * Returns every order completed on this cycle.
+     *
+     * <p>
+     * The default implementation wraps {@link #tickWork()}.
+     *
+     * @return completed orders for this cycle
+     */
+    public List<Order> tickCompletedOrders() {
+        Order completed = tickWork();
+        if (completed == null) {
+            return Collections.emptyList();
+        }
+        return List.of(completed);
     }
-    return null;
-}
 
     /**
      * Starts work on the oldest queued order if the building is idle and
@@ -251,7 +297,8 @@ public abstract class Building {
     }
 
     /**
-     * Formats the missing ingredients of an order relative to this building's current
+     * Formats the missing ingredients of an order relative to this building's
+     * current
      * storage. Used for verbosity 2 recipe selection output.
      * Single missing units are printed as "name"; multiple as "Nx name".
      *
@@ -278,7 +325,7 @@ public abstract class Building {
     }
 
     /**
-     * Print out: "N: itemName is ready" 
+     * Print out: "N: itemName is ready"
      * whose ingredients are currently in storage. Used for verbosity 1 output.
      *
      * @return list of ready-order descriptions (may be empty)
@@ -296,7 +343,21 @@ public abstract class Building {
     }
 
     /**
-     * Selects the source with the fewest queued orders that can produce {@code ingredient}.
+     * Per-cycle maintenance hook.
+     *
+     * @param counter   is the shared global order counter
+     * @param cycleNum  is the current cycle number
+     * @param verbosity is the current verbosity level
+     * @param out       is the simulation output stream
+     */
+    public void performCycleMaintenance(int[] counter, int cycleNum,
+            int verbosity, PrintStream out) {
+        // Default buildings do not need per-cycle maintenance.
+    }
+
+    /**
+     * Selects the source with the fewest queued orders that can produce
+     * {@code ingredient}.
      * Ties broken by position in the sources list (earliest wins).
      *
      * @param ingredient the ingredient to source
