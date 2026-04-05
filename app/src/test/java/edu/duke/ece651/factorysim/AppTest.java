@@ -129,4 +129,16 @@ class AppTest {
             System.setIn(originalIn);
         }
     }
+
+  @Test
+void test_main_nwMissingArg() {
+    IllegalArgumentException exception = assertThrows(
+        IllegalArgumentException.class,
+        () -> App.main(new String[]{"-nw"})
+    );
+
+    assertEquals("Expected one argument: input JSON file path", exception.getMessage());
+}
+
+  
 }

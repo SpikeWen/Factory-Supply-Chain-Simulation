@@ -17,6 +17,14 @@ import edu.duke.ece651.factorysim.simulation.Simulation;
 class FakeSimulation implements Simulation {
 
   public String lastAction = "";
+  public String lastSrc = "";
+  public String lastDst = "";
+
+@Override
+public void connect(String src, String dst) {
+  lastSrc = src;
+  lastDst = dst;
+}
 
   @Override
   public void request(String item, String buildingName) {
@@ -38,10 +46,6 @@ class FakeSimulation implements Simulation {
     return 0;
   }
 
-  @Override
-public void connect(String src, String dst) {
-    // do nothing for test
-}
 }
 
 public class CommandProcessorTest {
@@ -215,4 +219,28 @@ public class CommandProcessorTest {
     cp.execute("verbose 2");
     assertEquals(2, sim.getVerbosity());
   }
+
+  @Test
+public void testConnectValid() {
+  FakeSimulation sim = new FakeSimulation();
+  CommandProcessor cp = new CommandProcessor(sim);
+
+  cp.execute("connect 'A' to 'B'");
+
+  assertEquals("A", sim.lastSrc);
+  assertEquals("B", sim.lastDst);
+}
+
+  @Test
+public void testConnectInvalid() {
+  FakeSimulation sim = new FakeSimulation();
+  CommandProcessor cp = new CommandProcessor(sim);
+
+  ByteArrayOutputStream out = new ByteArrayOutputStream();
+  System.setOut(new PrintStream(out));
+
+  cp.execute("connect A B");
+
+  assertTrue(out.toString().contains("Invalid connect command"));
+}
 }
