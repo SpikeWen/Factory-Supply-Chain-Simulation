@@ -189,4 +189,22 @@ class ProductionSimulationTest {
         assertTrue(output.contains("Order 0 completed (bolt) at time 2"));
         assertTrue(output.contains("Simulation completed at time-step 2"));
     }
+
+    @Test
+    void testConnectUnknownSourcePrintsError() {
+        sim.connect("missing", "Ha");
+        assertTrue(outBuf.toString().contains("Error: building 'missing' not found."));
+    }
+
+    @Test
+    void testConnectUnknownDestinationPrintsError() {
+        sim.connect("M", "missing");
+        assertTrue(outBuf.toString().contains("Error: building 'missing' not found."));
+    }
+
+    @Test
+    void testConnectSuccessPrintsConnectionMessage() {
+        sim.connect("M", "Ha");
+        assertTrue(outBuf.toString().contains("[connect] M -> Ha"));
+    }
 }

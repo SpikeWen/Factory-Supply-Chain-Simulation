@@ -2,9 +2,10 @@ package edu.duke.ece651.factorysim.gui;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import java.io.PrintStream;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.net.URL;
+import java.nio.file.Path;
 import java.util.*;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -13,91 +14,17 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
-import edu.duke.ece651.factorysim.controller.SimulationController;
 import edu.duke.ece651.factorysim.model.Building;
-import edu.duke.ece651.factorysim.model.Recipe;
-import edu.duke.ece651.factorysim.simulation.Simulation;
 import javafx.application.Platform;
 import javafx.scene.Node;
-import javafx.scene.Parent;
-import javafx.scene.Scene;
 import javafx.scene.control.*;
 import javafx.scene.layout.Pane;
 import javafx.scene.paint.Color;
+import javafx.scene.shape.Polygon;
 import javafx.scene.shape.Rectangle;
 import javafx.stage.Stage;
 
 class FXAppTest {
-
-    static class DummyBuilding extends Building {
-        public DummyBuilding(String name) {
-            super(name, new ArrayList<>());
-        }
-        public boolean canProduce(String s) { return false; }
-        public Recipe getRecipeFor(String s) { return null; }
-        public void processRequest(String a, Building b, int[] c, int d, int e, PrintStream f) {}
-    }
-
-    static class MineBuilding extends DummyBuilding {
-        public MineBuilding(String name) { super(name); }
-    }
-
-    static class FactoryBuilding extends DummyBuilding {
-        public FactoryBuilding(String name) { super(name); }
-    }
-
-    static class StorageBuilding extends DummyBuilding {
-        public StorageBuilding(String name) { super(name); }
-    }
-
-    static class CoordFactoryBuilding extends FactoryBuilding {
-        public CoordFactoryBuilding(String name) { super(name); }
-        @Override public int getX() { return 2; }
-        @Override public int getY() { return 3; }
-    }
-
-    static class DummySimulation implements Simulation {
-        int stepCount = 0;
-        int connectCount = 0;
-
-        public void request(String a, String b) {}
-        public void step(int n) { stepCount += n; }
-        public void finish() {}
-        public int getCurrentCycle() { return 0; }
-        public void connect(String s, String d) { connectCount++; }
-    }
-
-    static class TestController extends SimulationController {
-        private final List<Building> buildings;
-
-        public TestController(Simulation sim, List<Building> buildings) {
-            super(sim);
-            this.buildings = buildings;
-        }
-
-        @Override
-        public List<Building> getBuildings() {
-            return buildings;
-        }
-    }
-
-    static class TestFXApp extends FXApp {
-        private final SimulationController controller;
-
-        public TestFXApp(SimulationController c) {
-            this.controller = c;
-        }
-
-        @Override
-        protected String resolveInputFile() {
-            return "dummy.json";
-        }
-
-        @Override
-        protected SimulationController createController(String inputFile) {
-            return controller;
-        }
-    }
 
     @BeforeAll
     static void init() {
@@ -141,6 +68,18 @@ class FXAppTest {
               if (text.equals(b.getText())) {
                 return b;
               }
+            }
+        }
+        return null;
+    }
+
+    private Label findLabelContaining(Stage stage, String text) {
+        for (Node n : stage.getScene().getRoot().lookupAll(".label")) {
+            if (n instanceof Label) {
+                Label label = (Label) n;
+                if (label.getText() != null && label.getText().contains(text)) {
+                    return label;
+                }
             }
         }
         return null;
@@ -200,13 +139,135 @@ class FXAppTest {
         assertTrue(true);
     }
 
+    @Test
+    void testRedrawConnectionsCreatesRoadTiles() throws Exception {
+        FXApp app = new FXApp();
+        Pane mapPane = new Pane();
+        set(app, "mapPane", mapPane);
+        set(app, "buildingNodes", new HashMap<>());
+        set(app, "connections", new ArrayList<>());
+
+        Rectangle a = new Rectangle(50, 50, 40, 40);
+        Rectangle b = new Rectangle(150, 150, 40, 40);
+        ((Map<String, Rectangle>) get(app, "buildingNodes")).put("A", a);
+        ((Map<String, Rectangle>) get(app, "buildingNodes")).put("B", b);
+
+        Method addConnection = FXApp.class.getDeclaredMethod("addConnection", String.class, String.class);
+        addConnection.setAccessible(true);
+        addConnection.invoke(app, "A", "B");
+
+        Method redrawConnections = FXApp.class.getDeclaredMethod("redrawConnections");
+        redrawConnections.setAccessible(true);
+        redrawConnections.invoke(app);
+
+        long roadTiles = mapPane.getChildren().stream()
+                .filter(node -> node instanceof Rectangle)
+                .filter(node -> "road".equals(node.getUserData()))
+                .count();
+        long arrows = mapPane.getChildren().stream()
+                .filter(node -> node instanceof Polygon)
+                .filter(node -> "road".equals(node.getUserData()))
+                .count();
+
+        assertTrue(roadTiles >= 3);
+        assertTrue(arrows >= 1);
+    }
+
+    @Test
+    void testAddConnectionIgnoresDuplicate() throws Exception {
+        FXApp app = new FXApp();
+        List<String[]> connections = new ArrayList<>();
+        set(app, "connections", connections);
+
+        Method addConnection = FXApp.class.getDeclaredMethod("addConnection", String.class, String.class);
+        addConnection.setAccessible(true);
+        addConnection.invoke(app, "A", "B");
+        addConnection.invoke(app, "A", "B");
+
+        assertEquals(1, connections.size());
+    }
+
+    @Test
+    void testRedrawConnectionsSkipsMissingBuildings() throws Exception {
+        FXApp app = new FXApp();
+        Pane mapPane = new Pane();
+        set(app, "mapPane", mapPane);
+        set(app, "buildingNodes", new HashMap<>());
+        List<String[]> connections = new ArrayList<>();
+        connections.add(new String[] { "A", "B" });
+        set(app, "connections", connections);
+
+        Method redrawConnections = FXApp.class.getDeclaredMethod("redrawConnections");
+        redrawConnections.setAccessible(true);
+        redrawConnections.invoke(app);
+
+        long roadTiles = mapPane.getChildren().stream()
+                .filter(node -> "road".equals(node.getUserData()))
+                .count();
+        assertEquals(0, roadTiles);
+    }
+
+    @Test
+    void testBuildRoadWaypointsHandlesStraightLines() throws Exception {
+        FXApp app = new FXApp();
+        Method buildRoadWaypoints = FXApp.class.getDeclaredMethod("buildRoadWaypoints", Rectangle.class, Rectangle.class);
+        buildRoadWaypoints.setAccessible(true);
+
+        @SuppressWarnings("unchecked")
+        List<double[]> horizontal = (List<double[]>) buildRoadWaypoints.invoke(
+                app,
+                new Rectangle(50, 50, 40, 40),
+                new Rectangle(150, 50, 40, 40));
+        @SuppressWarnings("unchecked")
+        List<double[]> vertical = (List<double[]>) buildRoadWaypoints.invoke(
+                app,
+                new Rectangle(50, 50, 40, 40),
+                new Rectangle(50, 150, 40, 40));
+
+        assertEquals(2, horizontal.size());
+        assertEquals(2, vertical.size());
+    }
+
+    @Test
+    void testDrawRoadSegmentHandlesZeroLengthPath() throws Exception {
+        FXApp app = new FXApp();
+        Pane mapPane = new Pane();
+        set(app, "mapPane", mapPane);
+
+        Method drawRoadSegment = FXApp.class.getDeclaredMethod(
+                "drawRoadSegment", double.class, double.class, double.class, double.class);
+        drawRoadSegment.setAccessible(true);
+        drawRoadSegment.invoke(app, 70.0, 70.0, 70.0, 70.0);
+
+        long roadTiles = mapPane.getChildren().stream()
+                .filter(node -> node instanceof Rectangle)
+                .filter(node -> "road".equals(node.getUserData()))
+                .count();
+        assertEquals(1, roadTiles);
+    }
+
+    @Test
+    void testCreateControllerThrowsRuntimeExceptionOnBadInput() {
+        FXApp app = new FXApp();
+        RuntimeException exception = assertThrows(RuntimeException.class,
+                () -> app.createController("does-not-exist.json"));
+        assertNotNull(exception.getCause());
+    }
+
+    @Test
+    void testCreateControllerLoadsRealInput() throws Exception {
+        FXApp app = new FXApp();
+        URL resource = getClass().getClassLoader().getResource("inputs/doors1.json");
+        assertNotNull(resource);
+
+        assertNotNull(app.createController(Path.of(resource.toURI()).toString()));
+    }
+
    @Test
     void testStartAndUI() throws Exception {
-        DummySimulation sim = new DummySimulation();
-        TestFXApp app = new TestFXApp(
-                new TestController(sim,
-                        List.of(new MineBuilding("A"), new FactoryBuilding("B")))
-        );
+        RecordingController controller =
+                new RecordingController(List.of(new MineBuilding("A"), new FactoryBuilding("B")));
+        TestFXApp app = new TestFXApp(controller);
 
         CountDownLatch latch = new CountDownLatch(1);
 
@@ -215,32 +276,87 @@ class FXAppTest {
                 Stage stage = new Stage();
                 app.start(stage);
 
-                TextField input = findNode(stage, TextField.class, 0);
+                TextField stepInput = findNode(stage, TextField.class, 0);
+                TextField requestInput = findNode(stage, TextField.class, 1);
                 Button stepBtn = findButton(stage, "Step");
+                Button finishBtn = findButton(stage, "Finish Simulation");
+                Button requestBtn = findButton(stage, "Request");
                 Button connectBtn = findButton(stage, "Connect");
+                Button v0 = findButton(stage, "0");
+                Button v1 = findButton(stage, "1");
+                Button v2 = findButton(stage, "2");
+                Label cycleLabel = findLabelContaining(stage, "Cycle:");
 
-                assertNotNull(input);
+                assertNotNull(stepInput);
+                assertNotNull(requestInput);
                 assertNotNull(stepBtn);
+                assertNotNull(finishBtn);
+                assertNotNull(requestBtn);
                 assertNotNull(connectBtn);
+                assertNotNull(v0);
+                assertNotNull(v1);
+                assertNotNull(v2);
+                assertNotNull(cycleLabel);
 
-                input.setText("5");
-                stepBtn.fire();
-
-                input.setText("abc");
-                stepBtn.fire();
-
+                ComboBox<String> requestBox = (ComboBox<String>) get(app, "requestBox");
                 ComboBox<String> src = (ComboBox<String>) get(app, "srcBox");
                 ComboBox<String> dst = (ComboBox<String>) get(app, "dstBox");
+                Label statusLabel = (Label) get(app, "statusLabel");
+
+                assertEquals("Simulation loaded", statusLabel.getText());
+                assertEquals("Cycle: 0", cycleLabel.getText());
+
+                stepInput.setText("5");
+                stepBtn.fire();
+                assertEquals("Cycle: 5", cycleLabel.getText());
+
+                stepInput.setText("abc");
+                stepBtn.fire();
+                assertEquals("Invalid step count", statusLabel.getText());
+
+                stepInput.setText("0");
+                stepBtn.fire();
+                assertEquals("Step count must be positive", statusLabel.getText());
+
+                requestBtn.fire();
+                assertEquals("Enter an item before requesting", statusLabel.getText());
+
+                requestInput.setText("door");
+                requestBtn.fire();
+                assertEquals("Select a building to receive the request", statusLabel.getText());
+
+                requestBox.setValue("B");
+                requestBtn.fire();
+                assertEquals("door", controller.lastRequestedItem);
+                assertEquals("B", controller.lastRequestedBuilding);
+                assertEquals(5, controller.stepCount);
 
                 connectBtn.fire();
+                assertEquals("Choose two different buildings to connect", statusLabel.getText());
 
                 src.setValue("A");
                 dst.setValue("A");
                 connectBtn.fire();
+                assertEquals("Choose two different buildings to connect", statusLabel.getText());
 
                 src.setValue("A");
                 dst.setValue("B");
                 connectBtn.fire();
+                assertEquals("A", controller.lastSrc);
+                assertEquals("B", controller.lastDst);
+
+                v2.fire();
+                assertEquals(2, controller.verbosity);
+
+                v0.fire();
+                assertEquals(0, controller.verbosity);
+
+                v1.fire();
+                assertEquals(1, controller.verbosity);
+
+                finishBtn.fire();
+                assertEquals(1, controller.finishCount);
+                assertEquals("Simulation finished", statusLabel.getText());
 
                 stage.close();
             } catch (Exception e) {
@@ -252,8 +368,107 @@ class FXAppTest {
 
         assertTrue(latch.await(3, TimeUnit.SECONDS));
 
-        assertEquals(5, sim.stepCount);
-        assertEquals(1, sim.connectCount);
+        assertEquals(5, controller.stepCount);
+        assertEquals(1, controller.connectCount);
+    }
+
+    @Test
+    void testHandleClickSelfSelectionShowsStatus() throws Exception {
+        FXApp app = new FXApp();
+        set(app, "srcBox", new ComboBox<String>());
+        set(app, "dstBox", new ComboBox<String>());
+        set(app, "statusLabel", new Label());
+
+        Rectangle rect = new Rectangle(10, 10, 40, 40);
+        Field selectedSrcField = findField(FXApp.class, "selectedSrc");
+        selectedSrcField.setAccessible(true);
+        selectedSrcField.set(app, new MineBuilding("A"));
+
+        Method handleClick = FXApp.class.getDeclaredMethod("handleClick", Building.class, Rectangle.class);
+        handleClick.setAccessible(true);
+        handleClick.invoke(app, new MineBuilding("A"), rect);
+
+        Label statusLabel = (Label) get(app, "statusLabel");
+        assertEquals("Choose a different destination building", statusLabel.getText());
+        assertNull(selectedSrcField.get(app));
+    }
+
+    @Test
+    void testHandleClickSelectsSourceAndClearsPreviousStroke() throws Exception {
+        FXApp app = new FXApp();
+        set(app, "srcBox", new ComboBox<String>());
+        set(app, "statusLabel", new Label());
+
+        Rectangle previous = new Rectangle(0, 0, 10, 10);
+        previous.setStroke(Color.BLUE);
+        set(app, "selectedRect", previous);
+
+        Rectangle current = new Rectangle(10, 10, 40, 40);
+        MineBuilding building = new MineBuilding("MineA");
+
+        Method handleClick = FXApp.class.getDeclaredMethod("handleClick", Building.class, Rectangle.class);
+        handleClick.setAccessible(true);
+        handleClick.invoke(app, building, current);
+
+        assertNull(previous.getStroke());
+        assertEquals(Color.RED, current.getStroke());
+        assertEquals("MineA", ((ComboBox<?>) get(app, "srcBox")).getValue());
+        assertEquals("Selected source building: MineA", ((Label) get(app, "statusLabel")).getText());
+        assertEquals(building, get(app, "selectedSrc"));
+    }
+
+    @Test
+    void testHandleClickConnectsDifferentBuilding() throws Exception {
+        FXApp app = new FXApp();
+        RecordingController controller =
+                new RecordingController(List.of(new MineBuilding("A"), new FactoryBuilding("B")));
+        set(app, "controller", controller);
+        set(app, "mapPane", new Pane());
+        set(app, "buildingNodes", new HashMap<>());
+        set(app, "connections", new ArrayList<String[]>());
+        set(app, "srcBox", new ComboBox<String>());
+        set(app, "dstBox", new ComboBox<String>());
+        set(app, "statusLabel", new Label());
+
+        Rectangle srcRect = new Rectangle(50, 50, 40, 40);
+        Rectangle dstRect = new Rectangle(150, 50, 40, 40);
+        ((Map<String, Rectangle>) get(app, "buildingNodes")).put("A", srcRect);
+        ((Map<String, Rectangle>) get(app, "buildingNodes")).put("B", dstRect);
+        set(app, "selectedSrc", new MineBuilding("A"));
+        set(app, "selectedRect", srcRect);
+
+        Method handleClick = FXApp.class.getDeclaredMethod("handleClick", Building.class, Rectangle.class);
+        handleClick.setAccessible(true);
+        handleClick.invoke(app, new FactoryBuilding("B"), dstRect);
+
+        assertEquals(1, controller.connectCount);
+        assertEquals("A", controller.lastSrc);
+        assertEquals("B", controller.lastDst);
+        assertNull(get(app, "selectedSrc"));
+        assertEquals("Connection requested: A -> B", ((Label) get(app, "statusLabel")).getText());
+    }
+
+    @Test
+    void testRefreshCycleDisplayAndSetStatusNoOpWhenLabelsMissing() throws Exception {
+        FXApp app = new FXApp();
+        RecordingController controller = new RecordingController(List.of());
+        controller.step(3);
+        set(app, "controller", controller);
+
+        Method refreshCycleDisplay = FXApp.class.getDeclaredMethod("refreshCycleDisplay");
+        refreshCycleDisplay.setAccessible(true);
+        Method setStatus = FXApp.class.getDeclaredMethod("setStatus", String.class);
+        setStatus.setAccessible(true);
+
+        assertDoesNotThrow(() -> refreshCycleDisplay.invoke(app));
+        assertDoesNotThrow(() -> setStatus.invoke(app, "hello"));
+    }
+
+    @Test
+    void testResolveInputFileRequiresArgument() {
+        FXApp app = new FXApp();
+        IllegalStateException exception = assertThrows(IllegalStateException.class, app::resolveInputFile);
+        assertEquals("Expected input JSON file path", exception.getMessage());
     }
 
 
