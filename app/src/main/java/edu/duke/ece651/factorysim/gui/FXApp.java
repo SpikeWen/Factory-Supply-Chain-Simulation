@@ -271,13 +271,8 @@ public class FXApp extends Application {
         int i = 0;
 
         for (Building b : buildings) {
-            double x = (b.getX() == 0 && b.getY() == 0)
-                    ? 50 + (i % 6) * 100
-                    : b.getX() * GRID_SIZE;
-
-            double y = (b.getX() == 0 && b.getY() == 0)
-                    ? 50 + (i / 6) * 100
-                    : b.getY() * GRID_SIZE;
+            double x = b.getX() * GRID_SIZE;
+            double y = b.getY() * GRID_SIZE;
 
             Rectangle rect = new Rectangle(x, y, BUILDING_SIZE, BUILDING_SIZE);
             rect.setFill(getColor(b));
@@ -286,9 +281,17 @@ public class FXApp extends Application {
             name.setLayoutX(x);
             name.setLayoutY(y - 15);
 
+            Label coords = new Label("(" + b.getX() + ", " + b.getY() + ")");
+            coords.setStyle("-fx-font-size: 10px; -fx-text-fill: #555555;");
+            coords.setLayoutX(x);
+            coords.setLayoutY(y + BUILDING_SIZE + 2);
+
+            Tooltip tooltip = new Tooltip(b.getName() + " @ (" + b.getX() + ", " + b.getY() + ")");
+            Tooltip.install(rect, tooltip);
+
             rect.setOnMouseClicked(e -> handleClick(b, rect));
 
-            mapPane.getChildren().addAll(rect, name);
+            mapPane.getChildren().addAll(rect, name, coords);
             buildingNodes.put(b.getName(), rect);
 
             i++;

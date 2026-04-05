@@ -140,6 +140,42 @@ class FXAppTest {
     }
 
     @Test
+    void testDrawBuildingsShowsCoordinatesAndUsesOrigin() throws Exception {
+        FXApp app = new FXApp();
+        Pane mapPane = new Pane();
+        set(app, "mapPane", mapPane);
+        set(app, "buildingNodes", new HashMap<>());
+
+        DummySimulation sim = new DummySimulation();
+        TestController c = new TestController(sim,
+                List.of(new MineBuilding("Origin"), new CoordFactoryBuilding("Placed")));
+
+        set(app, "controller", c);
+
+        Method m = FXApp.class.getDeclaredMethod("drawBuildings");
+        m.setAccessible(true);
+        m.invoke(app);
+
+        Map<String, Rectangle> nodes = (Map<String, Rectangle>) get(app, "buildingNodes");
+        assertEquals(0.0, nodes.get("Origin").getX());
+        assertEquals(0.0, nodes.get("Origin").getY());
+        assertEquals(100.0, nodes.get("Placed").getX());
+        assertEquals(150.0, nodes.get("Placed").getY());
+
+        boolean hasOriginCoords = mapPane.getChildren().stream()
+                .filter(Label.class::isInstance)
+                .map(Label.class::cast)
+                .anyMatch(label -> "(0, 0)".equals(label.getText()));
+        boolean hasPlacedCoords = mapPane.getChildren().stream()
+                .filter(Label.class::isInstance)
+                .map(Label.class::cast)
+                .anyMatch(label -> "(2, 3)".equals(label.getText()));
+
+        assertTrue(hasOriginCoords);
+        assertTrue(hasPlacedCoords);
+    }
+
+    @Test
     void testRedrawConnectionsCreatesRoadTiles() throws Exception {
         FXApp app = new FXApp();
         Pane mapPane = new Pane();
