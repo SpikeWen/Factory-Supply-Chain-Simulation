@@ -1,7 +1,11 @@
 package edu.duke.ece651.factorysim.simulation;
 
+import edu.duke.ece651.factorysim.model.Road;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+
+import java.util.Collection;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 class WorldTest {
@@ -87,5 +91,19 @@ class WorldTest {
 
         assertThrows(IllegalStateException.class,
                 () -> world.addConnection(0, 0, 4, 0));
+    }
+
+    @Test
+    void testGetRoadsReturnsPlacedRoadTiles() {
+        world.placeBuilding(0, 0, "A");
+        world.placeBuilding(0, 3, "B");
+
+        int latency = world.addConnection(0, 0, 0, 3);
+        Collection<Road> roads = world.getRoads();
+
+        assertEquals(2, latency);
+        assertEquals(2, roads.size());
+        assertTrue(roads.stream().anyMatch(r -> r.getX() == 0 && r.getY() == 1));
+        assertTrue(roads.stream().anyMatch(r -> r.getX() == 0 && r.getY() == 2));
     }
 }

@@ -6,6 +6,7 @@ import edu.duke.ece651.factorysim.model.Building;
 import edu.duke.ece651.factorysim.model.Order;
 import edu.duke.ece651.factorysim.model.Mine;
 import edu.duke.ece651.factorysim.model.Factory;
+import edu.duke.ece651.factorysim.model.Road;
 import edu.duke.ece651.factorysim.model.Storage;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -229,6 +230,18 @@ class ProductionSimulationTest {
     void testConnectSuccessPrintsConnectionMessage() {
         sim.connect("M", "Ha");
         assertTrue(outBuf.toString().contains("[connect] M -> Ha"));
+    }
+
+    @Test
+    void testGetRoadsReturnsRoadsAfterConnect() {
+        ironMine.setLocation(0, 0);
+        handleFactory.setLocation(0, 3);
+
+        ProductionSimulation farSim = new ProductionSimulation(
+                List.of(ironMine, handleFactory), registry, out);
+        farSim.connect("M", "Ha");
+        List<Road> roads = farSim.getRoads();
+        assertFalse(roads.isEmpty());
     }
 
     @Test

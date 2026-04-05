@@ -15,7 +15,9 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import edu.duke.ece651.factorysim.model.Building;
+import edu.duke.ece651.factorysim.model.Road;
 import javafx.application.Platform;
+import javafx.scene.Cursor;
 import javafx.scene.Node;
 import javafx.scene.control.*;
 import javafx.scene.layout.Pane;
@@ -157,10 +159,10 @@ class FXAppTest {
         m.invoke(app);
 
         Map<String, Rectangle> nodes = (Map<String, Rectangle>) get(app, "buildingNodes");
-        assertEquals(0.0, nodes.get("Origin").getX());
-        assertEquals(0.0, nodes.get("Origin").getY());
-        assertEquals(100.0, nodes.get("Placed").getX());
-        assertEquals(150.0, nodes.get("Placed").getY());
+        assertEquals(50.0, nodes.get("Origin").getX());
+        assertEquals(50.0, nodes.get("Origin").getY());
+        assertEquals(150.0, nodes.get("Placed").getX());
+        assertEquals(200.0, nodes.get("Placed").getY());
 
         boolean hasOriginCoords = mapPane.getChildren().stream()
                 .filter(Label.class::isInstance)
@@ -207,6 +209,37 @@ class FXAppTest {
 
         assertTrue(roadTiles >= 3);
         assertTrue(arrows >= 1);
+    }
+
+    @Test
+    void testRedrawConnectionsUsesBackendRoadsWhenAvailable() throws Exception {
+        FXApp app = new FXApp();
+        Pane mapPane = new Pane();
+        set(app, "mapPane", mapPane);
+        set(app, "buildingNodes", new HashMap<>());
+        set(app, "connections", new ArrayList<String[]>());
+
+        Road road = new Road(1, 1);
+        road.addExit(2, 1);
+        BackendRoadController controller =
+                new BackendRoadController(List.of(new MineBuilding("A")), List.of(road));
+        set(app, "controller", controller);
+
+        Method redrawConnections = FXApp.class.getDeclaredMethod("redrawConnections");
+        redrawConnections.setAccessible(true);
+        redrawConnections.invoke(app);
+
+        long roadTiles = mapPane.getChildren().stream()
+                .filter(node -> node instanceof Rectangle)
+                .filter(node -> "road".equals(node.getUserData()))
+                .count();
+        long arrows = mapPane.getChildren().stream()
+                .filter(node -> node instanceof Polygon)
+                .filter(node -> "road".equals(node.getUserData()))
+                .count();
+
+        assertEquals(1, roadTiles);
+        assertEquals(1, arrows);
     }
 
     @Test
@@ -333,11 +366,16 @@ class FXAppTest {
                 assertNotNull(v1);
                 assertNotNull(v2);
                 assertNotNull(cycleLabel);
+                assertEquals(Cursor.DEFAULT, stage.getScene().getCursor());
 
                 ComboBox<String> requestBox = (ComboBox<String>) get(app, "requestBox");
                 ComboBox<String> src = (ComboBox<String>) get(app, "srcBox");
                 ComboBox<String> dst = (ComboBox<String>) get(app, "dstBox");
                 Label statusLabel = (Label) get(app, "statusLabel");
+
+                assertEquals(Cursor.HAND, src.getCursor());
+                assertEquals(Cursor.HAND, dst.getCursor());
+                assertEquals(Cursor.HAND, requestBox.getCursor());
 
                 assertEquals("Simulation loaded", statusLabel.getText());
                 assertEquals("Cycle: 0", cycleLabel.getText());

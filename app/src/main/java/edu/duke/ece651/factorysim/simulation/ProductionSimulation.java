@@ -10,6 +10,7 @@ import java.util.TreeMap;
 import edu.duke.ece651.factorysim.model.Building;
 import edu.duke.ece651.factorysim.model.Order;
 import edu.duke.ece651.factorysim.model.Recipe;
+import edu.duke.ece651.factorysim.model.Road;
 
 /**
  * Core runtime for the factory simulation.
@@ -339,6 +340,13 @@ public class ProductionSimulation implements Simulation {
 
     public List<Building> getBuildings() {
         return buildings;
+    }
+
+    /**
+     * Returns the currently planned road tiles in the world.
+     */
+    public List<Road> getRoads() {
+        return new ArrayList<>(world.getRoads());
     }
 
     // -----------------------------------------------------------------------

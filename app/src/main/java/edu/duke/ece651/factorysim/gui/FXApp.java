@@ -3,10 +3,12 @@ package edu.duke.ece651.factorysim.gui;
 import edu.duke.ece651.factorysim.controller.SimulationController;
 import edu.duke.ece651.factorysim.io.JsonConfigLoader;
 import edu.duke.ece651.factorysim.model.Building;
+import edu.duke.ece651.factorysim.model.Road;
 import edu.duke.ece651.factorysim.simulation.Simulation;
 import javafx.application.Application;
 import javafx.application.Platform;
 import javafx.geometry.Insets;
+import javafx.scene.Cursor;
 import javafx.scene.Scene;
 import javafx.scene.control.*;
 import javafx.scene.layout.*;
@@ -24,13 +26,17 @@ public class FXApp extends Application {
     private static final int MAP_HEIGHT = 700;
     private static final double BUILDING_SIZE = 40;
     private static final double ROAD_SIZE = 14;
+    private static final double ROAD_LINK_WIDTH = 10;
     private static final String GRID_NODE = "grid";
     private static final String ROAD_NODE = "road";
 
     private SimulationController controller;
     private Pane mapPane;
+    private ScrollPane mapScrollPane;
     private Label cycleLabel;
     private Label statusLabel;
+    private int gridOriginX = 0;
+    private int gridOriginY = 0;
 
     private Building selectedSrc = null;
     private Rectangle selectedRect = null;
@@ -55,8 +61,10 @@ public class FXApp extends Application {
 
         controller = createController(inputFile);
 
+        updateMapViewport();
         drawBuildings();
         initDropdowns();
+        redrawConnections();
         refreshCycleDisplay();
         setStatus("Simulation loaded");
     }
@@ -107,9 +115,12 @@ public class FXApp extends Application {
 
         mapPane = new Pane();
         mapPane.setStyle("-fx-background-color: #f8f8f8;");
-        root.setCenter(mapPane);
-
-        drawGrid();
+        mapPane.setCursor(Cursor.DEFAULT);
+        mapScrollPane = new ScrollPane(mapPane);
+        mapScrollPane.setPannable(true);
+        mapScrollPane.setFitToHeight(false);
+        mapScrollPane.setFitToWidth(false);
+        root.setCenter(mapScrollPane);
 
         VBox rightPanel = new VBox(10);
         rightPanel.setPadding(new Insets(10));
@@ -117,8 +128,11 @@ public class FXApp extends Application {
 
         // ===== Step & Finish =====
         TextField stepInput = new TextField("1");
+        stepInput.setCursor(Cursor.TEXT);
         Button stepBtn = new Button("Step");
+        stepBtn.setCursor(Cursor.HAND);
         Button finishBtn = new Button("Finish Simulation");
+        finishBtn.setCursor(Cursor.HAND);
 
         stepBtn.setOnAction(e -> {
             try {
@@ -144,8 +158,10 @@ public class FXApp extends Application {
         // ===== Request =====
         TextField itemField = new TextField();
         itemField.setPromptText("Enter item");
+        itemField.setCursor(Cursor.TEXT);
 
         Button requestBtn = new Button("Request");
+        requestBtn.setCursor(Cursor.HAND);
 
         requestBtn.setOnAction(e -> {
             String raw = itemField.getText();
@@ -169,6 +185,7 @@ public class FXApp extends Application {
 
         // ===== Connect =====
         Button connectBtn = new Button("Connect");
+        connectBtn.setCursor(Cursor.HAND);
 
         connectBtn.setOnAction(e -> {
             String src = srcBox.getValue();
@@ -190,6 +207,13 @@ public class FXApp extends Application {
         Button v0 = new Button("0");
         Button v1 = new Button("1");
         Button v2 = new Button("2");
+        v0.setCursor(Cursor.HAND);
+        v1.setCursor(Cursor.HAND);
+        v2.setCursor(Cursor.HAND);
+
+        srcBox.setCursor(Cursor.HAND);
+        dstBox.setCursor(Cursor.HAND);
+        requestBox.setCursor(Cursor.HAND);
 
         v0.setOnAction(e -> {
             controller.setVerbosity(0);
@@ -229,6 +253,7 @@ public class FXApp extends Application {
         redirectOutput(logArea);
 
         Scene scene = new Scene(root, MAP_WIDTH, MAP_HEIGHT);
+        scene.setCursor(Cursor.DEFAULT);
         stage.setTitle("Factory Simulation");
         stage.setScene(scene);
         stage.show();
@@ -249,14 +274,17 @@ public class FXApp extends Application {
      * Draws grid background.
      */
     private void drawGrid() {
-        for (int x = 0; x < MAP_WIDTH; x += GRID_SIZE) {
+        double width = Math.max(mapPane.getPrefWidth(), MAP_WIDTH);
+        double height = Math.max(mapPane.getPrefHeight(), MAP_HEIGHT);
+        for (int x = 0; x < width; x += GRID_SIZE) {
             Line line = new Line(x, 0, x, MAP_HEIGHT);
             line.setStroke(Color.LIGHTGRAY);
             line.setUserData(GRID_NODE);
+            line.setEndY(height);
             mapPane.getChildren().add(line);
         }
-        for (int y = 0; y < MAP_HEIGHT; y += GRID_SIZE) {
-            Line line = new Line(0, y, MAP_WIDTH, y);
+        for (int y = 0; y < height; y += GRID_SIZE) {
+            Line line = new Line(0, y, width, y);
             line.setStroke(Color.LIGHTGRAY);
             line.setUserData(GRID_NODE);
             mapPane.getChildren().add(line);
@@ -268,11 +296,10 @@ public class FXApp extends Application {
      */
     private void drawBuildings() {
         List<Building> buildings = controller.getBuildings();
-        int i = 0;
 
         for (Building b : buildings) {
-            double x = b.getX() * GRID_SIZE;
-            double y = b.getY() * GRID_SIZE;
+            double x = toScreenX(b.getX());
+            double y = toScreenY(b.getY());
 
             Rectangle rect = new Rectangle(x, y, BUILDING_SIZE, BUILDING_SIZE);
             rect.setFill(getColor(b));
@@ -288,13 +315,12 @@ public class FXApp extends Application {
 
             Tooltip tooltip = new Tooltip(b.getName() + " @ (" + b.getX() + ", " + b.getY() + ")");
             Tooltip.install(rect, tooltip);
+            rect.setCursor(Cursor.HAND);
 
             rect.setOnMouseClicked(e -> handleClick(b, rect));
 
             mapPane.getChildren().addAll(rect, name, coords);
             buildingNodes.put(b.getName(), rect);
-
-            i++;
         }
     }
 
@@ -357,10 +383,17 @@ public class FXApp extends Application {
      * Redraws connection roads on the grid.
      */
     private void redrawConnections() {
+        updateMapViewport();
         mapPane.getChildren().removeIf(node ->
                 GRID_NODE.equals(node.getUserData()) || ROAD_NODE.equals(node.getUserData()));
 
         drawGrid();
+
+        List<Road> roads = controller == null ? Collections.emptyList() : controller.getRoads();
+        if (!roads.isEmpty()) {
+            drawBackendRoadNetwork(roads);
+            return;
+        }
 
         for (String[] conn : connections) {
             Rectangle r1 = buildingNodes.get(conn[0]);
@@ -370,6 +403,86 @@ public class FXApp extends Application {
                 drawRoadConnection(r1, r2);
             }
         }
+    }
+
+    private void drawBackendRoadNetwork(List<Road> roads) {
+        for (Road road : roads) {
+            double centerX = toScreenX(road.getX()) + BUILDING_SIZE / 2;
+            double centerY = toScreenY(road.getY()) + BUILDING_SIZE / 2;
+            addRoadTile(centerX, centerY);
+        }
+
+        for (Road road : roads) {
+            double startX = toScreenX(road.getX()) + BUILDING_SIZE / 2;
+            double startY = toScreenY(road.getY()) + BUILDING_SIZE / 2;
+            for (String exit : road.getExits()) {
+                String[] parts = exit.split(",");
+                double endX = toScreenX(Integer.parseInt(parts[0])) + BUILDING_SIZE / 2;
+                double endY = toScreenY(Integer.parseInt(parts[1])) + BUILDING_SIZE / 2;
+                addRoadLink(startX, startY, endX, endY);
+                drawArrow(startX, startY, endX, endY);
+            }
+        }
+    }
+
+    private double toScreenX(int gridX) {
+        return (gridX - gridOriginX + 1) * GRID_SIZE;
+    }
+
+    private double toScreenY(int gridY) {
+        return (gridY - gridOriginY + 1) * GRID_SIZE;
+    }
+
+    private void updateMapViewport() {
+        if (controller == null) {
+            mapPane.setPrefSize(MAP_WIDTH, MAP_HEIGHT);
+            drawGrid();
+            return;
+        }
+
+        int minX = Integer.MAX_VALUE;
+        int minY = Integer.MAX_VALUE;
+        int maxX = Integer.MIN_VALUE;
+        int maxY = Integer.MIN_VALUE;
+
+        for (Building building : controller.getBuildings()) {
+            minX = Math.min(minX, building.getX());
+            minY = Math.min(minY, building.getY());
+            maxX = Math.max(maxX, building.getX());
+            maxY = Math.max(maxY, building.getY());
+        }
+
+        for (Road road : controller.getRoads()) {
+            minX = Math.min(minX, road.getX());
+            minY = Math.min(minY, road.getY());
+            maxX = Math.max(maxX, road.getX());
+            maxY = Math.max(maxY, road.getY());
+            for (String exit : road.getExits()) {
+                String[] parts = exit.split(",");
+                int ex = Integer.parseInt(parts[0]);
+                int ey = Integer.parseInt(parts[1]);
+                minX = Math.min(minX, ex);
+                minY = Math.min(minY, ey);
+                maxX = Math.max(maxX, ex);
+                maxY = Math.max(maxY, ey);
+            }
+        }
+
+        if (minX == Integer.MAX_VALUE) {
+            minX = 0;
+            minY = 0;
+            maxX = 0;
+            maxY = 0;
+        }
+
+        gridOriginX = minX;
+        gridOriginY = minY;
+
+        double width = Math.max(MAP_WIDTH, (maxX - minX + 3) * GRID_SIZE);
+        double height = Math.max(MAP_HEIGHT, (maxY - minY + 3) * GRID_SIZE);
+        mapPane.setPrefSize(width, height);
+        mapPane.getChildren().removeIf(node -> GRID_NODE.equals(node.getUserData()));
+        drawGrid();
     }
 
     /**
@@ -412,15 +525,35 @@ public class FXApp extends Application {
         addRoadTile(currentX, currentY);
 
         while (currentX != x2 || currentY != y2) {
+            double prevX = currentX;
+            double prevY = currentY;
             if (currentX != x2) {
                 currentX += stepX;
             } else {
                 currentY += stepY;
             }
+            addRoadLink(prevX, prevY, currentX, currentY);
             addRoadTile(currentX, currentY);
         }
 
         drawArrow(x1, y1, x2, y2);
+    }
+
+    private void addRoadLink(double x1, double y1, double x2, double y2) {
+        Line roadLink = new Line(x1, y1, x2, y2);
+        roadLink.setStroke(Color.web("#38424a"));
+        roadLink.setStrokeWidth(ROAD_LINK_WIDTH);
+        roadLink.setOpacity(0.95);
+        roadLink.setUserData(ROAD_NODE);
+        mapPane.getChildren().add(roadLink);
+
+        Line roadStripe = new Line(x1, y1, x2, y2);
+        roadStripe.setStroke(Color.web("#d8eef7"));
+        roadStripe.setStrokeWidth(2.2);
+        roadStripe.getStrokeDashArray().addAll(6.0, 8.0);
+        roadStripe.setOpacity(0.9);
+        roadStripe.setUserData(ROAD_NODE);
+        mapPane.getChildren().add(roadStripe);
     }
 
     private void addRoadTile(double centerX, double centerY) {
@@ -429,11 +562,11 @@ public class FXApp extends Application {
                 centerY - ROAD_SIZE / 2,
                 ROAD_SIZE,
                 ROAD_SIZE);
-        road.setArcWidth(4);
-        road.setArcHeight(4);
-        road.setFill(Color.DARKSLATEGRAY);
-        road.setStroke(Color.web("#d9f0ff"));
-        road.setStrokeWidth(1.2);
+        road.setArcWidth(8);
+        road.setArcHeight(8);
+        road.setFill(Color.web("#2e373e"));
+        road.setStroke(Color.web("#d8eef7"));
+        road.setStrokeWidth(1.4);
         road.setUserData(ROAD_NODE);
         mapPane.getChildren().add(road);
     }
@@ -443,17 +576,19 @@ public class FXApp extends Application {
      */
     private void drawArrow(double x1, double y1, double x2, double y2) {
         double angle = Math.atan2(y2 - y1, x2 - x1);
-        double size = 10;
+        double size = 8;
+        double tipX = x2 - Math.cos(angle) * 8;
+        double tipY = y2 - Math.sin(angle) * 8;
 
         Polygon arrow = new Polygon(
-                x2, y2,
-                x2 - size * Math.cos(angle - Math.PI / 6),
-                y2 - size * Math.sin(angle - Math.PI / 6),
-                x2 - size * Math.cos(angle + Math.PI / 6),
-                y2 - size * Math.sin(angle + Math.PI / 6)
+                tipX, tipY,
+                tipX - size * Math.cos(angle - Math.PI / 6),
+                tipY - size * Math.sin(angle - Math.PI / 6),
+                tipX - size * Math.cos(angle + Math.PI / 6),
+                tipY - size * Math.sin(angle + Math.PI / 6)
         );
 
-        arrow.setFill(Color.BLACK);
+        arrow.setFill(Color.web("#f4c542"));
         arrow.setUserData(ROAD_NODE);
         mapPane.getChildren().add(arrow);
     }
