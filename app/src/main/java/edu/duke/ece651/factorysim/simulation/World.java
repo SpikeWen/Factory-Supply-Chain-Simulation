@@ -3,6 +3,8 @@ package edu.duke.ece651.factorysim.simulation;
 import edu.duke.ece651.factorysim.model.Road;
 
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -222,5 +224,12 @@ public class World {
      */
     public int[] getBuildingPosition(String name) {
         return buildingPositions.get(name);
+    }
+
+    /**
+     * Returns the current road tiles in the world.
+     */
+    public Collection<Road> getRoads() {
+        return Collections.unmodifiableCollection(roads.values());
     }
 }

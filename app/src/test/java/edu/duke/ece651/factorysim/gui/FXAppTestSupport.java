@@ -7,6 +7,7 @@ import java.util.List;
 import edu.duke.ece651.factorysim.controller.SimulationController;
 import edu.duke.ece651.factorysim.model.Building;
 import edu.duke.ece651.factorysim.model.Recipe;
+import edu.duke.ece651.factorysim.model.Road;
 import edu.duke.ece651.factorysim.simulation.Simulation;
 
 class DummyBuilding extends Building {
@@ -149,6 +150,27 @@ class TestController extends SimulationController {
     @Override
     public List<Building> getBuildings() {
         return buildings;
+    }
+}
+
+class BackendRoadController extends SimulationController {
+    private final List<Building> buildings;
+    private final List<Road> roads;
+
+    public BackendRoadController(List<Building> buildings, List<Road> roads) {
+        super(new DummySimulation());
+        this.buildings = buildings;
+        this.roads = roads;
+    }
+
+    @Override
+    public List<Building> getBuildings() {
+        return buildings;
+    }
+
+    @Override
+    public List<Road> getRoads() {
+        return roads;
     }
 }
 
