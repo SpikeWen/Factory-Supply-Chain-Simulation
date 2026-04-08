@@ -178,6 +178,149 @@ class FXAppTest {
     }
 
     @Test
+    void testSummarizeTransportEvent() throws Exception {
+        FXApp app = new FXApp();
+        Method summarizeTransportEvent = FXApp.class.getDeclaredMethod("summarizeTransportEvent", String.class);
+        summarizeTransportEvent.setAccessible(true);
+
+        assertEquals("Transport: A -> B (transit latency: 2 cycle(s))",
+                summarizeTransportEvent.invoke(app, "[connect] A -> B (transit latency: 2 cycle(s))"));
+        assertEquals("Transport: item in transit",
+                summarizeTransportEvent.invoke(app, "[in transit]: ore for order 1"));
+        assertEquals("Transport: ingredient delivered",
+                summarizeTransportEvent.invoke(app, "[ingredient delivered]: ore"));
+        assertEquals("Transport: order completed",
+                summarizeTransportEvent.invoke(app, "[order complete] order 1"));
+        assertEquals("Transport: all deliveries completed",
+                summarizeTransportEvent.invoke(app, "Simulation completed at time-step 8"));
+        assertNull(summarizeTransportEvent.invoke(app, "plain log line"));
+    }
+
+    @Test
+    void testProcessLogLineUpdatesTransportLabel() throws Exception {
+        FXApp app = new FXApp();
+        Label transportLabel = new Label("Transport: waiting for events");
+        set(app, "transportLabel", transportLabel);
+
+        Method processLogLine = FXApp.class.getDeclaredMethod("processLogLine", String.class);
+        processLogLine.setAccessible(true);
+        processLogLine.invoke(app, "[ingredient delivered]: gear");
+
+        assertEquals("Transport: ingredient delivered", transportLabel.getText());
+    }
+
+    @Test
+    void testProcessLogLineIgnoresNonTransportText() throws Exception {
+        FXApp app = new FXApp();
+        Label transportLabel = new Label("Transport: waiting for events");
+        set(app, "transportLabel", transportLabel);
+
+        Method processLogLine = FXApp.class.getDeclaredMethod("processLogLine", String.class);
+        processLogLine.setAccessible(true);
+        processLogLine.invoke(app, "plain log line");
+
+        assertEquals("Transport: waiting for events", transportLabel.getText());
+    }
+
+    @Test
+    void testRefreshTransportSummaryUsesRoadCount() throws Exception {
+        FXApp app = new FXApp();
+        set(app, "transportLabel", new Label("Transport: waiting for events"));
+
+        Road roadA = new Road(1, 1);
+        Road roadB = new Road(2, 1);
+        BackendRoadController controller =
+                new BackendRoadController(List.of(new MineBuilding("A")), List.of(roadA, roadB));
+        set(app, "controller", controller);
+
+        Method refreshTransportSummary = FXApp.class.getDeclaredMethod("refreshTransportSummary");
+        refreshTransportSummary.setAccessible(true);
+        refreshTransportSummary.invoke(app);
+
+        assertEquals("Transport: 2 road tile(s) active",
+                ((Label) get(app, "transportLabel")).getText());
+    }
+
+    @Test
+    void testRefreshTransportSummaryNoOpForNullOrZeroRoads() throws Exception {
+        FXApp app = new FXApp();
+        Label transportLabel = new Label("Transport: waiting for events");
+        set(app, "transportLabel", transportLabel);
+
+        Method refreshTransportSummary = FXApp.class.getDeclaredMethod("refreshTransportSummary");
+        refreshTransportSummary.setAccessible(true);
+        assertDoesNotThrow(() -> refreshTransportSummary.invoke(app));
+        assertEquals("Transport: waiting for events", transportLabel.getText());
+
+        set(app, "controller", new BackendRoadController(List.of(new MineBuilding("A")), List.of()));
+        refreshTransportSummary.invoke(app);
+        assertEquals("Transport: waiting for events", transportLabel.getText());
+    }
+
+    @Test
+    void testCaptureLogCharHandlesCarriageReturnNewlineAndAppend() throws Exception {
+        FXApp app = new FXApp();
+        Label transportLabel = new Label("Transport: waiting for events");
+        set(app, "transportLabel", transportLabel);
+
+        Method captureLogChar = FXApp.class.getDeclaredMethod("captureLogChar", char.class);
+        captureLogChar.setAccessible(true);
+
+        captureLogChar.invoke(app, '\r');
+        assertEquals("", ((StringBuilder) get(app, "logLineBuffer")).toString());
+
+        captureLogChar.invoke(app, '[');
+        captureLogChar.invoke(app, 'i');
+        captureLogChar.invoke(app, 'n');
+        captureLogChar.invoke(app, ' ');
+        captureLogChar.invoke(app, 't');
+        captureLogChar.invoke(app, 'r');
+        captureLogChar.invoke(app, 'a');
+        captureLogChar.invoke(app, 'n');
+        captureLogChar.invoke(app, 's');
+        captureLogChar.invoke(app, 'i');
+        captureLogChar.invoke(app, 't');
+        captureLogChar.invoke(app, ']');
+        captureLogChar.invoke(app, '\n');
+
+        assertEquals("Transport: item in transit", transportLabel.getText());
+        assertEquals("", ((StringBuilder) get(app, "logLineBuffer")).toString());
+    }
+
+    @Test
+    void testSetTransportStatusHandlesMissingLabel() throws Exception {
+        FXApp app = new FXApp();
+        Method setTransportStatus = FXApp.class.getDeclaredMethod("setTransportStatus", String.class);
+        setTransportStatus.setAccessible(true);
+
+        assertDoesNotThrow(() -> setTransportStatus.invoke(app, "Transport: test"));
+
+        Label transportLabel = new Label();
+        set(app, "transportLabel", transportLabel);
+        setTransportStatus.invoke(app, "Transport: test");
+        assertEquals("Transport: test", transportLabel.getText());
+    }
+
+    @Test
+    void testUpdateMapViewportWithoutControllerAndWithoutBuildings() throws Exception {
+        FXApp app = new FXApp();
+        Pane mapPane = new Pane();
+        set(app, "mapPane", mapPane);
+
+        Method updateMapViewport = FXApp.class.getDeclaredMethod("updateMapViewport");
+        updateMapViewport.setAccessible(true);
+        updateMapViewport.invoke(app);
+        assertEquals(1000.0, mapPane.getPrefWidth());
+        assertEquals(700.0, mapPane.getPrefHeight());
+
+        set(app, "transportLabel", new Label());
+        set(app, "controller", new BackendRoadController(List.of(), List.of()));
+        updateMapViewport.invoke(app);
+        assertEquals(0, get(app, "gridOriginX"));
+        assertEquals(0, get(app, "gridOriginY"));
+    }
+
+    @Test
     void testRedrawConnectionsCreatesRoadTiles() throws Exception {
         FXApp app = new FXApp();
         Pane mapPane = new Pane();
@@ -333,11 +476,10 @@ class FXAppTest {
     }
 
    @Test
-    void testStartAndUI() throws Exception {
+   void testStartAndUI() throws Exception {
         RecordingController controller =
-                new RecordingController(List.of(new MineBuilding("A"), new FactoryBuilding("B")));
+                new RecordingController(List.of(new MineBuilding("A"), new FactoryBuilding("B")), 2);
         TestFXApp app = new TestFXApp(controller);
-
         CountDownLatch latch = new CountDownLatch(1);
 
         Platform.runLater(() -> {
@@ -418,6 +560,7 @@ class FXAppTest {
                 connectBtn.fire();
                 assertEquals("A", controller.lastSrc);
                 assertEquals("B", controller.lastDst);
+                assertEquals("Connected A -> B (transit latency: 2 cycle(s))", statusLabel.getText());
 
                 v2.fire();
                 assertEquals(2, controller.verbosity);
@@ -495,7 +638,7 @@ class FXAppTest {
     void testHandleClickConnectsDifferentBuilding() throws Exception {
         FXApp app = new FXApp();
         RecordingController controller =
-                new RecordingController(List.of(new MineBuilding("A"), new FactoryBuilding("B")));
+                new RecordingController(List.of(new MineBuilding("A"), new FactoryBuilding("B")), 3);
         set(app, "controller", controller);
         set(app, "mapPane", new Pane());
         set(app, "buildingNodes", new HashMap<>());
@@ -503,6 +646,7 @@ class FXAppTest {
         set(app, "srcBox", new ComboBox<String>());
         set(app, "dstBox", new ComboBox<String>());
         set(app, "statusLabel", new Label());
+        set(app, "transportLabel", new Label());
 
         Rectangle srcRect = new Rectangle(50, 50, 40, 40);
         Rectangle dstRect = new Rectangle(150, 50, 40, 40);
@@ -519,7 +663,10 @@ class FXAppTest {
         assertEquals("A", controller.lastSrc);
         assertEquals("B", controller.lastDst);
         assertNull(get(app, "selectedSrc"));
-        assertEquals("Connection requested: A -> B", ((Label) get(app, "statusLabel")).getText());
+        assertEquals("Connected A -> B (transit latency: 3 cycle(s))",
+                ((Label) get(app, "statusLabel")).getText());
+        assertEquals("Transport: A -> B requires 3 cycle(s)",
+                ((Label) get(app, "transportLabel")).getText());
     }
 
     @Test

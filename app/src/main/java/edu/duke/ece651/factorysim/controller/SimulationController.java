@@ -58,4 +58,11 @@ public class SimulationController {
     }
     return new ArrayList<>();
   }
+
+  public int getTransitLatencyBetween(String src, String dst) {
+    if (simulation instanceof ProductionSimulation) {
+      return ((ProductionSimulation) simulation).getTransitLatencyBetween(src, dst);
+    }
+    return 0;
+  }
 }

@@ -35,6 +35,7 @@ public class FXApp extends Application {
     private ScrollPane mapScrollPane;
     private Label cycleLabel;
     private Label statusLabel;
+    private Label transportLabel;
     private int gridOriginX = 0;
     private int gridOriginY = 0;
 
@@ -49,6 +50,7 @@ public class FXApp extends Application {
     private ComboBox<String> requestBox = new ComboBox<>();
 
     private TextArea logArea;
+    private final StringBuilder logLineBuffer = new StringBuilder();
 
     /**
      * Entry point for JavaFX application.
@@ -66,6 +68,7 @@ public class FXApp extends Application {
         initDropdowns();
         redrawConnections();
         refreshCycleDisplay();
+        refreshTransportSummary();
         setStatus("Simulation loaded");
     }
 
@@ -109,7 +112,11 @@ public class FXApp extends Application {
         statusLabel = new Label("Loading simulation...");
         statusLabel.setWrapText(true);
 
-        VBox header = new VBox(6, title, cycleLabel, statusLabel);
+        transportLabel = new Label("Transport: waiting for events");
+        transportLabel.setWrapText(true);
+        transportLabel.setStyle("-fx-text-fill: #1f5f8b; -fx-font-weight: bold;");
+
+        VBox header = new VBox(6, title, cycleLabel, statusLabel, transportLabel);
         header.setPadding(new Insets(10));
         root.setTop(header);
 
@@ -143,6 +150,7 @@ public class FXApp extends Application {
                 }
                 controller.step(n);
                 refreshCycleDisplay();
+                refreshTransportSummary();
                 setStatus("Advanced simulation by " + n + " cycle(s)");
             } catch (Exception ex) {
                 setStatus("Invalid step count");
@@ -152,6 +160,7 @@ public class FXApp extends Application {
         finishBtn.setOnAction(e -> {
             controller.finish();
             refreshCycleDisplay();
+            refreshTransportSummary();
             setStatus("Simulation finished");
         });
 
@@ -180,6 +189,7 @@ public class FXApp extends Application {
             String item = raw.trim().replace("'", "");
 
             controller.request(item, building);
+            refreshTransportSummary();
             setStatus("Requested '" + item + "' from '" + building + "'");
         });
 
@@ -199,7 +209,11 @@ public class FXApp extends Application {
             controller.connect(src, dst);
             addConnection(src, dst);
             redrawConnections();
-            setStatus("Connection requested: " + src + " -> " + dst);
+            int latency = controller.getTransitLatencyBetween(src, dst);
+            setTransportStatus("Transport: " + src + " -> " + dst
+                    + " requires " + latency + " cycle(s)");
+            setStatus("Connected " + src + " -> " + dst
+                    + " (transit latency: " + latency + " cycle(s))");
         });
 
         // ===== Verbosity =====
@@ -361,7 +375,11 @@ public class FXApp extends Application {
                 controller.connect(selectedSrc.getName(), dst);
                 addConnection(selectedSrc.getName(), dst);
                 redrawConnections();
-                setStatus("Connection requested: " + selectedSrc.getName() + " -> " + dst);
+                int latency = controller.getTransitLatencyBetween(selectedSrc.getName(), dst);
+                setTransportStatus("Transport: " + selectedSrc.getName() + " -> " + dst
+                        + " requires " + latency + " cycle(s)");
+                setStatus("Connected " + selectedSrc.getName() + " -> " + dst
+                        + " (transit latency: " + latency + " cycle(s))");
             } else {
                 setStatus("Choose a different destination building");
             }
@@ -483,6 +501,13 @@ public class FXApp extends Application {
         mapPane.setPrefSize(width, height);
         mapPane.getChildren().removeIf(node -> GRID_NODE.equals(node.getUserData()));
         drawGrid();
+
+        if (mapScrollPane != null) {
+            Platform.runLater(() -> {
+                mapScrollPane.setHvalue(0.5);
+                mapScrollPane.setVvalue(0.5);
+            });
+        }
     }
 
     /**
@@ -600,9 +625,11 @@ public class FXApp extends Application {
         java.io.PrintStream ps = new java.io.PrintStream(new java.io.OutputStream() {
             @Override
             public void write(int b) {
-                Platform.runLater(() ->
-                        logArea.appendText(String.valueOf((char) b))
-                );
+                char ch = (char) b;
+                Platform.runLater(() -> {
+                    logArea.appendText(String.valueOf(ch));
+                    captureLogChar(ch);
+                });
             }
         });
 
@@ -616,9 +643,70 @@ public class FXApp extends Application {
         }
     }
 
+    private void refreshTransportSummary() {
+        if (transportLabel == null || controller == null) {
+            return;
+        }
+        int roadCount = controller.getRoads().size();
+        if (roadCount > 0) {
+            transportLabel.setText("Transport: " + roadCount + " road tile(s) active");
+        }
+    }
+
+    private void captureLogChar(char ch) {
+        if (ch == '\r') {
+            return;
+        }
+        if (ch == '\n') {
+            processLogLine(logLineBuffer.toString());
+            logLineBuffer.setLength(0);
+            return;
+        }
+        logLineBuffer.append(ch);
+    }
+
+    private void processLogLine(String line) {
+        String summary = summarizeTransportEvent(line);
+        if (summary != null) {
+            setTransportStatus(summary);
+        }
+    }
+
+    private String summarizeTransportEvent(String line) {
+        if (line == null) {
+            return null;
+        }
+        String trimmed = line.trim();
+        if (trimmed.isEmpty()) {
+            return null;
+        }
+        if (trimmed.startsWith("[connect]")) {
+            return "Transport: " + trimmed.substring("[connect]".length()).trim();
+        }
+        if (trimmed.startsWith("[in transit]")) {
+            return "Transport: item in transit";
+        }
+        if (trimmed.startsWith("[ingredient delivered]")) {
+            return "Transport: ingredient delivered";
+        }
+        if (trimmed.startsWith("[order complete]")) {
+            return "Transport: order completed";
+        }
+        if (trimmed.startsWith("Simulation completed")) {
+            return "Transport: all deliveries completed";
+        }
+        return null;
+    }
+
     private void setStatus(String message) {
         if (statusLabel != null) {
             statusLabel.setText(message);
+        }
+    }
+
+    private void setTransportStatus(String message) {
+        if (transportLabel != null) {
+            transportLabel.setText(message);
         }
     }
 

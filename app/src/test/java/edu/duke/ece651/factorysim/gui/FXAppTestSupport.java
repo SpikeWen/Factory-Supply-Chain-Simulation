@@ -86,6 +86,7 @@ class DummySimulation implements Simulation {
 
 class RecordingController extends SimulationController {
     private final List<Building> buildings;
+    private final int latency;
     int stepCount = 0;
     int connectCount = 0;
     int finishCount = 0;
@@ -96,8 +97,13 @@ class RecordingController extends SimulationController {
     String lastDst = null;
 
     public RecordingController(List<Building> buildings) {
+        this(buildings, 0);
+    }
+
+    public RecordingController(List<Building> buildings, int latency) {
         super(new DummySimulation());
         this.buildings = buildings;
+        this.latency = latency;
     }
 
     @Override
@@ -136,6 +142,11 @@ class RecordingController extends SimulationController {
     @Override
     public void setVerbosity(int level) {
         verbosity = level;
+    }
+
+    @Override
+    public int getTransitLatencyBetween(String src, String dst) {
+        return latency;
     }
 }
 
