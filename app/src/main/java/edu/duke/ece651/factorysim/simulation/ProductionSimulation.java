@@ -235,6 +235,17 @@ public class ProductionSimulation implements Simulation {
     }
 
     /**
+     * Returns the current transit latency between two buildings.
+     *
+     * <p>If no explicit road connection has been planned, this returns 0,
+     * which matches the direct-adjacency/evolution-1 behaviour in the current
+     * runtime model.
+     */
+    public int getTransitLatencyBetween(String producerName, String requesterName) {
+        return getTransitLatency(producerName, requesterName);
+    }
+
+    /**
      * Executes one simulation cycle.
      */
     private void advanceCycle() {
