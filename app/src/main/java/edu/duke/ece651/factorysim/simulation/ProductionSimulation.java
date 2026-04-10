@@ -195,6 +195,9 @@ public class ProductionSimulation implements Simulation {
 
         try {
             placeRoads(src, dst);
+            if (!target.getSources().contains(source)) {
+                target.addSource(source);
+            }
             int latency = getTransitLatency(src, dst);
             out.println("[connect] " + src + " -> " + dst
                     + " (transit latency: " + latency + " cycle(s))");

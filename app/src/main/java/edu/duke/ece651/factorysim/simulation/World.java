@@ -11,19 +11,10 @@ import java.util.Map;
 import java.util.PriorityQueue;
 
 /**
- * Manages the 2-D grid of buildings and road tiles for the simulation world.
- *
- * <p>Each cell (x, y) is one of:
- * <ul>
- *   <li><b>empty</b> – nothing placed yet</li>
- *   <li><b>building</b> – occupied by a named building (1x1)</li>
- *   <li><b>road</b> – occupied by a {@link Road} tile with directed exits</li>
- * </ul>
- *
- * <p>When {@link #addConnection} is called, the class uses A* to find the path
- * that minimises {@code total_distance + new_roads_added}, places new road
- * tiles as needed along empty cells, and returns the transit latency (number
- * of road tiles between the two buildings).
+ * 2-D grid of buildings and road tiles.
+ * Each cell is empty, a building, or a road tile.
+ * addConnection() uses A* to route roads between two buildings
+ * and returns the transit latency (number of intermediate road tiles).
  */
 public class World {
 
@@ -40,9 +31,7 @@ public class World {
     // Grid setup
     // -----------------------------------------------------------------------
 
-    /**
-     * Registers a building at the given position on the world grid.
-     */
+    /** Registers a building at (x, y). */
     public void placeBuilding(int x, int y, String name) {
         grid.put(key(x, y), "building");
         buildingPositions.put(name, new int[]{x, y});
@@ -53,21 +42,12 @@ public class World {
     // -----------------------------------------------------------------------
 
     /**
-     * Plans and places a directed road connection from (srcX, srcY) to (dstX, dstY).
+     * Plans a road from (srcX,srcY) to (dstX,dstY) using A*.
+     * Cost: existing road/destination = 1, empty cell (new road) = 2.
+     * Places road tiles in empty intermediate cells.
      *
-     * <p>Cost model used by the A* search:
-     * <ul>
-     *   <li>Moving into an existing road cell or the destination building: cost 1</li>
-     *   <li>Moving into an empty cell (new road tile needed): cost 2</li>
-     * </ul>
-     *
-     * <p>After the path is found, road tiles are placed in every intermediate
-     * empty cell and directed exits are added along the full route (existing
-     * road tiles may receive additional exits; existing exits are never removed).
-     *
-     * @return transit latency in simulation cycles (= number of intermediate
-     *         road tiles; 0 when the buildings are directly adjacent)
-     * @throws IllegalStateException if no path can be found within search bounds
+     * @return transit latency in cycles (= number of intermediate road tiles)
+     * @throws IllegalStateException if no path exists within search bounds
      */
     public int addConnection(int srcX, int srcY, int dstX, int dstY) {
         List<int[]> path = findPath(srcX, srcY, dstX, dstY);
@@ -77,8 +57,7 @@ public class World {
                             + dstX + "," + dstY + ")");
         }
 
-        // Place road tiles along intermediate path cells (skip first and last,
-        // which are the buildings).
+        // Place road tiles on intermediate cells (skip first and last: the buildings).
         for (int i = 1; i < path.size() - 1; i++) {
             int rx = path.get(i)[0];
             int ry = path.get(i)[1];
@@ -89,8 +68,7 @@ public class World {
             }
         }
 
-        // Add directed exits: road cells get an exit to the next cell.
-        // Building cells are bidirectionally connected so no Road object needed.
+        // Add directed exits along the path.
         for (int i = 0; i < path.size() - 1; i++) {
             int cx = path.get(i)[0], cy = path.get(i)[1];
             int nx = path.get(i + 1)[0], ny = path.get(i + 1)[1];
@@ -100,7 +78,6 @@ public class World {
             }
         }
 
-        // Transit latency = number of intermediate road tiles.
         return Math.max(0, path.size() - 2);
     }
 
@@ -110,14 +87,12 @@ public class World {
 
     private static class PathNode implements Comparable<PathNode> {
         final int x, y;
-        final int gCost; // actual cost so far (distance + new roads)
+        final int gCost; // cost so far
         final int fCost; // gCost + heuristic
 
         PathNode(int x, int y, int gCost, int fCost) {
-            this.x = x;
-            this.y = y;
-            this.gCost = gCost;
-            this.fCost = fCost;
+            this.x = x; this.y = y;
+            this.gCost = gCost; this.fCost = fCost;
         }
 
         @Override
@@ -127,10 +102,8 @@ public class World {
     }
 
     /**
-     * A* search from (srcX, srcY) to (dstX, dstY).
-     *
-     * @return ordered list of [x, y] pairs from src to dst inclusive,
-     *         or {@code null} if no path exists within the search bounds
+     * A* from (srcX,srcY) to (dstX,dstY).
+     * Returns the path as [x,y] pairs inclusive, or null if unreachable.
      */
     private List<int[]> findPath(int srcX, int srcY, int dstX, int dstY) {
         int dist = manhattan(srcX, srcY, dstX, dstY);
@@ -175,10 +148,9 @@ public class World {
                 String cellType = grid.get(nKey);
                 boolean isDestination = nKey.equals(endKey);
 
-                // Cannot pass through buildings other than the destination.
+                // Cannot pass through other buildings.
                 if ("building".equals(cellType) && !isDestination) continue;
 
-                // Cost: 1 for existing road/destination, 2 for empty cell (new road).
                 int moveCost = (isDestination || "road".equals(cellType)) ? 1 : 2;
                 int newG = curr.gCost + moveCost;
 
@@ -211,24 +183,18 @@ public class World {
     // Helpers
     // -----------------------------------------------------------------------
 
-    private static String key(int x, int y) {
-        return x + "," + y;
-    }
+    private static String key(int x, int y) { return x + "," + y; }
 
     private static int manhattan(int x1, int y1, int x2, int y2) {
         return Math.abs(x1 - x2) + Math.abs(y1 - y2);
     }
 
-    /**
-     * Returns the [x, y] position of a building by name, or {@code null}.
-     */
+    /** Returns the [x, y] position of a building, or null if unknown. */
     public int[] getBuildingPosition(String name) {
         return buildingPositions.get(name);
     }
 
-    /**
-     * Returns the current road tiles in the world.
-     */
+    /** Returns the current road tiles in the world. */
     public Collection<Road> getRoads() {
         return Collections.unmodifiableCollection(roads.values());
     }

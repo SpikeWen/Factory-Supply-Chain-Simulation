@@ -35,24 +35,21 @@ class WorldTest {
     void testAdjacentBuildingsHaveZeroLatency() {
         world.placeBuilding(0, 0, "A");
         world.placeBuilding(0, 1, "B");
-        int latency = world.addConnection(0, 0, 0, 1);
-        assertEquals(0, latency);
+        assertEquals(0, world.addConnection(0, 0, 0, 1));
     }
 
     @Test
     void testOneCellGapHasLatencyOne() {
         world.placeBuilding(0, 0, "A");
         world.placeBuilding(0, 2, "B");
-        int latency = world.addConnection(0, 0, 0, 2);
-        assertEquals(1, latency);
+        assertEquals(1, world.addConnection(0, 0, 0, 2));
     }
 
     @Test
     void testLongerPathHasCorrectLatency() {
         world.placeBuilding(0, 0, "A");
         world.placeBuilding(0, 4, "B");
-        int latency = world.addConnection(0, 0, 0, 4);
-        assertEquals(3, latency);
+        assertEquals(3, world.addConnection(0, 0, 0, 4));
     }
 
     @Test
@@ -63,7 +60,6 @@ class WorldTest {
         world.placeBuilding(0, 5, "C");
         int latencyAB = world.addConnection(0, 0, 0, 2);
         int latencyAC = world.addConnection(0, 0, 0, 5);
-        // A->C reuses the road at (0,1) placed by A->B; latency >= latencyAB
         assertTrue(latencyAB >= 0);
         assertTrue(latencyAC >= latencyAB);
     }
@@ -72,22 +68,18 @@ class WorldTest {
     void testSamePositionBuildingsHaveZeroLatency() {
         world.placeBuilding(0, 0, "A");
         world.placeBuilding(0, 0, "B");
-        int latency = world.addConnection(0, 0, 0, 0);
-        assertEquals(0, latency);
+        assertEquals(0, world.addConnection(0, 0, 0, 0));
     }
 
     @Test
-    void testImpossiblePathThrowsExceptionAndHitsBounds() {
-        // Surround the DESTINATION so it is unreachable.
-        // A* starts from src, fans out in all directions, hits search bounds,
-        // and never reaches dst → covers the bounds-check (line 170) and the
-        // IllegalStateException throw in addConnection.
+    void testImpossiblePathThrowsException() {
+        // Surround dst on all 4 sides so it is unreachable.
         world.placeBuilding(0, 0, "src");
         world.placeBuilding(4, 0, "dst");
-        world.placeBuilding(3, 0, "wallW");  // west  of dst
-        world.placeBuilding(5, 0, "wallE");  // east  of dst
-        world.placeBuilding(4, 1, "wallN");  // north of dst
-        world.placeBuilding(4, -1, "wallS"); // south of dst
+        world.placeBuilding(3, 0, "wallW");
+        world.placeBuilding(5, 0, "wallE");
+        world.placeBuilding(4, 1, "wallN");
+        world.placeBuilding(4, -1, "wallS");
 
         assertThrows(IllegalStateException.class,
                 () -> world.addConnection(0, 0, 4, 0));
