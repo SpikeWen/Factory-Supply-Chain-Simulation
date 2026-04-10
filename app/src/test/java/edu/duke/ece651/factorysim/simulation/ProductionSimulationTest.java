@@ -233,6 +233,38 @@ class ProductionSimulationTest {
     }
 
     @Test
+    void testConnectAddsSourceToTargetSources() {
+        // Ha initially has ironMine as its only source.
+        // Create a second mine and connect it to Ha via connect().
+        Mine ironMine2 = new Mine("M2", ironRecipe);
+        FactoryType ht = new FactoryType("HType", List.of("handle"));
+        Factory factory2 = new Factory("Ha2", ht, List.of(), registry);
+
+        ProductionSimulation sim2 = new ProductionSimulation(
+                List.of(ironMine, ironMine2, factory2), registry, out);
+
+        // Before connect: Ha2 has no sources.
+        assertTrue(factory2.getSources().isEmpty());
+
+        sim2.connect("M2", "Ha2");
+
+        // After connect: M2 must appear in Ha2's sources list.
+        assertTrue(factory2.getSources().contains(ironMine2));
+    }
+
+    @Test
+    void testConnectDoesNotDuplicateSource() {
+        // Calling connect twice for the same pair should not add the source twice.
+        ProductionSimulation sim2 = new ProductionSimulation(
+                List.of(ironMine, handleFactory), registry, out);
+
+        sim2.connect("M", "Ha");
+        int countAfterFirst = handleFactory.getSources().size();
+        sim2.connect("M", "Ha");
+        assertEquals(countAfterFirst, handleFactory.getSources().size());
+    }
+
+    @Test
     void testGetRoadsReturnsRoadsAfterConnect() {
         ironMine.setLocation(0, 0);
         handleFactory.setLocation(0, 3);
@@ -296,5 +328,23 @@ class ProductionSimulationTest {
         farSim.request("handle", "Ha");
         farSim.step(1);
         assertTrue(outBuf.toString().contains("[in transit]"));
+    }
+
+    @Test
+    void testGetTransitLatencyBetweenNoConnection() {
+        // No road planned → should return 0.
+        assertEquals(0, sim.getTransitLatencyBetween("M", "Ha"));
+    }
+
+    @Test
+    void testGetTransitLatencyBetweenAfterConnect() {
+        ironMine.setLocation(0, 0);
+        handleFactory.setLocation(0, 3);
+
+        ProductionSimulation farSim = new ProductionSimulation(
+                List.of(ironMine, handleFactory), registry, out);
+        farSim.connect("M", "Ha");
+        // Two intermediate road tiles → latency = 2.
+        assertEquals(2, farSim.getTransitLatencyBetween("M", "Ha"));
     }
 }

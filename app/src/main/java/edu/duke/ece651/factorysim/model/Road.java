@@ -4,12 +4,7 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.Set;
 
-/**
- * Represents a directed road tile in the simulation world.
- * Roads are 1x1 tiles with directed exits to adjacent cells.
- * Building-to-road connections are bidirectional; road-to-road connections
- * are directed (items may only flow in directions exits are added).
- */
+/** A directed road tile at grid position (x, y) with exits to adjacent cells. */
 public class Road {
 
     private final int x;
@@ -27,16 +22,12 @@ public class Road {
     public int getX() { return x; }
     public int getY() { return y; }
 
-    /**
-     * Adds a directed exit from this road tile toward (toX, toY).
-     */
+    /** Adds a directed exit toward (toX, toY). */
     public void addExit(int toX, int toY) {
         exits.add(toX + "," + toY);
     }
 
-    /**
-     * Returns true if this road tile has a directed exit to (toX, toY).
-     */
+    /** Returns true if this tile has an exit to (toX, toY). */
     public boolean hasExitTo(int toX, int toY) {
         return exits.contains(toX + "," + toY);
     }
