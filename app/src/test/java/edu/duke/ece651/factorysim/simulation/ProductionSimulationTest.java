@@ -6,6 +6,7 @@ import edu.duke.ece651.factorysim.model.Building;
 import edu.duke.ece651.factorysim.model.Order;
 import edu.duke.ece651.factorysim.model.Mine;
 import edu.duke.ece651.factorysim.model.Factory;
+import edu.duke.ece651.factorysim.model.Road;
 import edu.duke.ece651.factorysim.model.Storage;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -188,5 +189,176 @@ class ProductionSimulationTest {
         String output = outBuf.toString();
         assertTrue(output.contains("Order 0 completed (bolt) at time 2"));
         assertTrue(output.contains("Simulation completed at time-step 2"));
+    }
+
+    // connect – error cases
+
+    @Test
+    void testConnectUnknownSrcPrintsError() {
+        sim.connect("no-such", "Ha");
+        assertTrue(outBuf.toString().contains("not found"));
+        assertEquals(false, sim.wasLastConnectSuccessful());
+    }
+
+    @Test
+    void testConnectUnknownDstPrintsError() {
+        sim.connect("M", "no-such");
+        assertTrue(outBuf.toString().contains("not found"));
+    }
+
+    @Test
+    void testConnectUnknownSourcePrintsError() {
+        sim.connect("missing", "Ha");
+        assertTrue(outBuf.toString().contains("Error: building 'missing' not found."));
+    }
+
+    @Test
+    void testConnectUnknownDestinationPrintsError() {
+        sim.connect("M", "missing");
+        assertTrue(outBuf.toString().contains("Error: building 'missing' not found."));
+    }
+
+    // connect – valid
+
+    @Test
+    void testConnectValidPrintsSuccessMessage() {
+        sim.connect("M", "Ha");
+        assertTrue(outBuf.toString().contains("[connect]"));
+        assertTrue(outBuf.toString().contains("M -> Ha"));
+        assertTrue(sim.wasLastConnectSuccessful());
+    }
+
+    @Test
+    void testConnectSuccessPrintsConnectionMessage() {
+        sim.connect("M", "Ha");
+        assertTrue(outBuf.toString().contains("[connect] M -> Ha"));
+    }
+
+    @Test
+    void testConnectAddsSourceToTargetSources() {
+        // Ha initially has ironMine as its only source.
+        // Create a second mine and connect it to Ha via connect().
+        Mine ironMine2 = new Mine("M2", ironRecipe);
+        FactoryType ht = new FactoryType("HType", List.of("handle"));
+        Factory factory2 = new Factory("Ha2", ht, List.of(), registry);
+
+        ProductionSimulation sim2 = new ProductionSimulation(
+                List.of(ironMine, ironMine2, factory2), registry, out);
+
+        // Before connect: Ha2 has no sources.
+        assertTrue(factory2.getSources().isEmpty());
+
+        sim2.connect("M2", "Ha2");
+
+        // After connect: M2 must appear in Ha2's sources list.
+        assertTrue(factory2.getSources().contains(ironMine2));
+    }
+
+    @Test
+    void testConnectDoesNotDuplicateSource() {
+        // Calling connect twice for the same pair should not add the source twice.
+        ProductionSimulation sim2 = new ProductionSimulation(
+                List.of(ironMine, handleFactory), registry, out);
+
+        sim2.connect("M", "Ha");
+        int countAfterFirst = handleFactory.getSources().size();
+        sim2.connect("M", "Ha");
+        assertEquals(countAfterFirst, handleFactory.getSources().size());
+    }
+
+    @Test
+    void testGetRoadsReturnsRoadsAfterConnect() {
+        ironMine.setLocation(0, 0);
+        handleFactory.setLocation(0, 3);
+
+        ProductionSimulation farSim = new ProductionSimulation(
+                List.of(ironMine, handleFactory), registry, out);
+        farSim.connect("M", "Ha");
+        List<Road> roads = farSim.getRoads();
+        assertFalse(roads.isEmpty());
+    }
+
+    @Test
+    void testConnectImpossiblePathPrintsError() {
+        Mine wall1 = new Mine("w1", ironRecipe); wall1.setLocation(-1, 0);
+        Mine wall2 = new Mine("w2", ironRecipe); wall2.setLocation( 1, 0);
+        Mine wall3 = new Mine("w3", ironRecipe); wall3.setLocation( 0,-1);
+        Mine wall4 = new Mine("w4", ironRecipe); wall4.setLocation( 0, 1);
+
+        FactoryType ft = new FactoryType("T", List.of("handle"));
+        Factory iso = new Factory("Iso", ft, List.of(), registry);
+        iso.setLocation(5, 0);
+
+        ProductionSimulation blockedSim = new ProductionSimulation(
+                List.of(ironMine, iso, wall1, wall2, wall3, wall4), registry, out);
+
+        outBuf.reset();
+        blockedSim.connect("M", "Iso");
+        assertTrue(outBuf.toString().contains("Error: cannot connect"));
+    }
+
+    // transit latency
+
+    @Test
+    void testTransitLatencyDelaysDelivery() {
+        ironMine.setLocation(0, 0);
+        handleFactory.setLocation(0, 3);
+
+        ProductionSimulation farSim = new ProductionSimulation(
+                List.of(ironMine, handleFactory), registry, out);
+
+        farSim.setVerbosity(1);
+        farSim.request("handle", "Ha");
+
+        farSim.step(2);
+        assertFalse(outBuf.toString().contains("[ingredient delivered]"));
+
+        farSim.step(1);
+        assertTrue(outBuf.toString().contains("[ingredient delivered]") ||
+                   outBuf.toString().contains("[in transit]"));
+    }
+
+    @Test
+    void testInTransitMessagePrintedAtVerbosity1() {
+        ironMine.setLocation(0, 0);
+        handleFactory.setLocation(0, 3);
+
+        ProductionSimulation farSim = new ProductionSimulation(
+                List.of(ironMine, handleFactory), registry, out);
+
+        farSim.setVerbosity(1);
+        farSim.request("handle", "Ha");
+        farSim.step(1);
+        assertTrue(outBuf.toString().contains("[in transit]"));
+    }
+
+    @Test
+    void testGetTransitLatencyBetweenNoConnection() {
+        // No road planned → should return 0.
+        assertEquals(0, sim.getTransitLatencyBetween("M", "Ha"));
+    }
+
+    @Test
+    void testGetTransitLatencyBetweenAfterConnect() {
+        ironMine.setLocation(0, 0);
+        handleFactory.setLocation(0, 3);
+
+        ProductionSimulation farSim = new ProductionSimulation(
+                List.of(ironMine, handleFactory), registry, out);
+        farSim.connect("M", "Ha");
+        // Two intermediate road tiles → latency = 2.
+        assertEquals(2, farSim.getTransitLatencyBetween("M", "Ha"));
+    }
+
+    @Test
+    void testLastConnectMessageTracksFailureAndSuccess() {
+        sim.connect("missing", "Ha");
+        assertTrue(sim.getLastConnectMessage().contains("missing"));
+        assertEquals(false, sim.wasLastConnectSuccessful());
+
+        outBuf.reset();
+        sim.connect("M", "Ha");
+        assertTrue(sim.getLastConnectMessage().contains("[connect] M -> Ha"));
+        assertTrue(sim.wasLastConnectSuccessful());
     }
 }

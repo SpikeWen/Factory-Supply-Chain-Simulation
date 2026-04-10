@@ -9,10 +9,38 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 import edu.duke.ece651.factorysim.model.Building;
+import edu.duke.ece651.factorysim.model.Road;
 import edu.duke.ece651.factorysim.simulation.ProductionSimulation;
 import edu.duke.ece651.factorysim.simulation.Simulation;
 
 public class SimulationControllerTest {
+
+    @Test
+    public void testDelegatesToSimulation() {
+        Simulation sim = mock(Simulation.class);
+        SimulationController controller = new SimulationController(sim);
+
+        controller.request("iron", "mineA");
+        controller.step(3);
+        controller.finish();
+        controller.connect("mineA", "factoryB");
+
+        verify(sim).request("iron", "mineA");
+        verify(sim).step(3);
+        verify(sim).finish();
+        verify(sim).connect("mineA", "factoryB");
+    }
+
+    @Test
+    public void testGetCurrentCycleDelegatesToSimulation() {
+        Simulation sim = mock(Simulation.class);
+        when(sim.getCurrentCycle()).thenReturn(7);
+
+        SimulationController controller = new SimulationController(sim);
+
+        assertEquals(7, controller.getCurrentCycle());
+        verify(sim).getCurrentCycle();
+    }
 
     @Test
     public void testSetVerbosity_withProductionSimulation() {
@@ -22,6 +50,16 @@ public class SimulationControllerTest {
         controller.setVerbosity(3);
 
         verify(sim).setVerbosity(3);
+    }
+
+    @Test
+    public void testSetVerbosity_withNonProductionSimulation() {
+        Simulation sim = mock(Simulation.class);
+        SimulationController controller = new SimulationController(sim);
+
+        controller.setVerbosity(2);
+
+        verifyNoMoreInteractions(sim);
     }
 
     @Test
@@ -46,5 +84,71 @@ public class SimulationControllerTest {
         List<Building> result = controller.getBuildings();
 
         assertTrue(result.isEmpty());
+    }
+
+    @Test
+    public void testGetRoads_withProductionSimulation() {
+        ProductionSimulation sim = mock(ProductionSimulation.class);
+        SimulationController controller = new SimulationController(sim);
+
+        List<Road> mockList = List.of(new Road(1, 2));
+        when(sim.getRoads()).thenReturn(mockList);
+
+        List<Road> result = controller.getRoads();
+
+        assertEquals(1, result.size());
+        verify(sim).getRoads();
+    }
+
+    @Test
+    public void testGetRoads_withNonProductionSimulation() {
+        Simulation sim = mock(Simulation.class);
+        SimulationController controller = new SimulationController(sim);
+
+        List<Road> result = controller.getRoads();
+
+        assertTrue(result.isEmpty());
+    }
+
+    @Test
+    public void testGetTransitLatencyBetween_withProductionSimulation() {
+        ProductionSimulation sim = mock(ProductionSimulation.class);
+        when(sim.getTransitLatencyBetween("M1", "F1")).thenReturn(5);
+
+        SimulationController controller = new SimulationController(sim);
+
+        assertEquals(5, controller.getTransitLatencyBetween("M1", "F1"));
+        verify(sim).getTransitLatencyBetween("M1", "F1");
+    }
+
+    @Test
+    public void testGetTransitLatencyBetween_withNonProductionSimulation() {
+        Simulation sim = mock(Simulation.class);
+        SimulationController controller = new SimulationController(sim);
+
+        assertEquals(0, controller.getTransitLatencyBetween("M1", "F1"));
+    }
+
+    @Test
+    public void testLastConnectStatus_withProductionSimulation() {
+        ProductionSimulation sim = mock(ProductionSimulation.class);
+        when(sim.wasLastConnectSuccessful()).thenReturn(false);
+        when(sim.getLastConnectMessage()).thenReturn("connect failed");
+
+        SimulationController controller = new SimulationController(sim);
+
+        assertEquals(false, controller.wasLastConnectSuccessful());
+        assertEquals("connect failed", controller.getLastConnectMessage());
+        verify(sim).wasLastConnectSuccessful();
+        verify(sim).getLastConnectMessage();
+    }
+
+    @Test
+    public void testLastConnectStatus_withNonProductionSimulation() {
+        Simulation sim = mock(Simulation.class);
+        SimulationController controller = new SimulationController(sim);
+
+        assertTrue(controller.wasLastConnectSuccessful());
+        assertEquals("", controller.getLastConnectMessage());
     }
 }

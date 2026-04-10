@@ -7,3 +7,8 @@ app/bin
 coverage
 
 *~
+
+# Local planning / assignment files
+.codex
+651.pdf
+prj2.pdf

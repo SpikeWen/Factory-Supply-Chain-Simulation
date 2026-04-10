@@ -3,10 +3,12 @@ package edu.duke.ece651.factorysim.gui;
 import edu.duke.ece651.factorysim.controller.SimulationController;
 import edu.duke.ece651.factorysim.io.JsonConfigLoader;
 import edu.duke.ece651.factorysim.model.Building;
+import edu.duke.ece651.factorysim.model.Road;
 import edu.duke.ece651.factorysim.simulation.Simulation;
 import javafx.application.Application;
 import javafx.application.Platform;
 import javafx.geometry.Insets;
+import javafx.scene.Cursor;
 import javafx.scene.Scene;
 import javafx.scene.control.*;
 import javafx.scene.layout.*;
@@ -19,9 +21,23 @@ import javafx.stage.Stage;
 import java.util.*;
 
 public class FXApp extends Application {
+    private static final int GRID_SIZE = 50;
+    private static final int MAP_WIDTH = 1000;
+    private static final int MAP_HEIGHT = 700;
+    private static final double BUILDING_SIZE = 40;
+    private static final double ROAD_SIZE = 14;
+    private static final double ROAD_LINK_WIDTH = 10;
+    private static final String GRID_NODE = "grid";
+    private static final String ROAD_NODE = "road";
 
     private SimulationController controller;
     private Pane mapPane;
+    private ScrollPane mapScrollPane;
+    private Label cycleLabel;
+    private Label statusLabel;
+    private Label transportLabel;
+    private int gridOriginX = 0;
+    private int gridOriginY = 0;
 
     private Building selectedSrc = null;
     private Rectangle selectedRect = null;
@@ -34,26 +50,35 @@ public class FXApp extends Application {
     private ComboBox<String> requestBox = new ComboBox<>();
 
     private TextArea logArea;
+    private final StringBuilder logLineBuffer = new StringBuilder();
 
     /**
      * Entry point for JavaFX application.
      */
     @Override
     public void start(Stage stage) {
-    String inputFile = resolveInputFile();
+        String inputFile = resolveInputFile();
 
-    buildUI(stage); 
+        buildUI(stage);
 
-    controller = createController(inputFile);
+        controller = createController(inputFile);
 
-    drawBuildings();
-    initDropdowns();
-}
+        updateMapViewport();
+        drawBuildings();
+        initDropdowns();
+        redrawConnections();
+        refreshCycleDisplay();
+        refreshTransportSummary();
+        setStatus("Simulation loaded");
+    }
 
     /**
      * Gets input file path from JavaFX parameters.
      */
     protected String resolveInputFile() {
+        if (getParameters() == null || getParameters().getRaw().isEmpty()) {
+            throw new IllegalStateException("Expected input JSON file path");
+        }
         return getParameters().getRaw().get(0);
     }
 
@@ -80,13 +105,29 @@ public class FXApp extends Application {
         Label title = new Label("Factory Simulation");
         title.setStyle("-fx-font-size: 20px; -fx-font-weight: bold;");
         title.setPadding(new Insets(10));
-        root.setTop(title);
+
+        cycleLabel = new Label("Cycle: 0");
+        cycleLabel.setStyle("-fx-font-size: 14px; -fx-font-weight: bold;");
+
+        statusLabel = new Label("Loading simulation...");
+        statusLabel.setWrapText(true);
+
+        transportLabel = new Label("Transport: waiting for events");
+        transportLabel.setWrapText(true);
+        transportLabel.setStyle("-fx-text-fill: #1f5f8b; -fx-font-weight: bold;");
+
+        VBox header = new VBox(6, title, cycleLabel, statusLabel, transportLabel);
+        header.setPadding(new Insets(10));
+        root.setTop(header);
 
         mapPane = new Pane();
         mapPane.setStyle("-fx-background-color: #f8f8f8;");
-        root.setCenter(mapPane);
-
-        drawGrid();
+        mapPane.setCursor(Cursor.DEFAULT);
+        mapScrollPane = new ScrollPane(mapPane);
+        mapScrollPane.setPannable(true);
+        mapScrollPane.setFitToHeight(false);
+        mapScrollPane.setFitToWidth(false);
+        root.setCenter(mapScrollPane);
 
         VBox rightPanel = new VBox(10);
         rightPanel.setPadding(new Insets(10));
@@ -94,66 +135,38 @@ public class FXApp extends Application {
 
         // ===== Step & Finish =====
         TextField stepInput = new TextField("1");
+        stepInput.setCursor(Cursor.TEXT);
         Button stepBtn = new Button("Step");
+        stepBtn.setCursor(Cursor.HAND);
         Button finishBtn = new Button("Finish Simulation");
+        finishBtn.setCursor(Cursor.HAND);
 
         stepBtn.setOnAction(e -> {
-            try {
-                int n = Integer.parseInt(stepInput.getText());
-                controller.step(n);
-            } catch (Exception ex) {
-                System.out.println("Invalid step");
-            }
+            handleStepAction(stepInput.getText());
         });
 
-        finishBtn.setOnAction(e -> controller.finish());
+        finishBtn.setOnAction(e -> {
+            handleFinishAction();
+        });
 
         // ===== Request =====
         TextField itemField = new TextField();
         itemField.setPromptText("Enter item");
+        itemField.setCursor(Cursor.TEXT);
 
         Button requestBtn = new Button("Request");
+        requestBtn.setCursor(Cursor.HAND);
 
         requestBtn.setOnAction(e -> {
-    String raw = itemField.getText();
-    String building = requestBox.getValue();
-
-
-    if (raw == null || raw.trim().isEmpty()) {
-        System.out.println("Invalid request: empty item");
-        return;
-    }
-
-    if (building == null) {
-        System.out.println("Invalid request: no building selected");
-        return;
-    }
-
-    // Remove quotes automatically (so both 'door' and door work)
-    String item = raw.trim().replace("'", "");
-
-    controller.request(item, building);
-
-    // Optional: auto-step so user sees result immediately
-    // comment this if you don't want auto execution
-    controller.step(1);
-});
+            handleRequestAction(itemField.getText(), requestBox.getValue());
+        });
 
         // ===== Connect =====
         Button connectBtn = new Button("Connect");
+        connectBtn.setCursor(Cursor.HAND);
 
         connectBtn.setOnAction(e -> {
-            String src = srcBox.getValue();
-            String dst = dstBox.getValue();
-
-            if (src == null || dst == null || src.equals(dst)) {
-                System.out.println("Invalid connection");
-                return;
-            }
-
-            controller.connect(src, dst);
-            connections.add(new String[]{src, dst});
-            redrawConnections();
+            handleConnectAction(srcBox.getValue(), dstBox.getValue());
         });
 
         // ===== Verbosity =====
@@ -161,10 +174,26 @@ public class FXApp extends Application {
         Button v0 = new Button("0");
         Button v1 = new Button("1");
         Button v2 = new Button("2");
+        v0.setCursor(Cursor.HAND);
+        v1.setCursor(Cursor.HAND);
+        v2.setCursor(Cursor.HAND);
 
-        v0.setOnAction(e -> controller.setVerbosity(0));
-        v1.setOnAction(e -> controller.setVerbosity(1));
-        v2.setOnAction(e -> controller.setVerbosity(2));
+        srcBox.setCursor(Cursor.HAND);
+        dstBox.setCursor(Cursor.HAND);
+        requestBox.setCursor(Cursor.HAND);
+
+        v0.setOnAction(e -> {
+            controller.setVerbosity(0);
+            setStatus("Verbosity set to 0");
+        });
+        v1.setOnAction(e -> {
+            controller.setVerbosity(1);
+            setStatus("Verbosity set to 1");
+        });
+        v2.setOnAction(e -> {
+            controller.setVerbosity(2);
+            setStatus("Verbosity set to 2");
+        });
 
         verboseBox.getChildren().addAll(v0, v1, v2);
 
@@ -190,7 +219,8 @@ public class FXApp extends Application {
         // IMPORTANT: redirect output BEFORE simulation is created
         redirectOutput(logArea);
 
-        Scene scene = new Scene(root, 1000, 700);
+        Scene scene = new Scene(root, MAP_WIDTH, MAP_HEIGHT);
+        scene.setCursor(Cursor.DEFAULT);
         stage.setTitle("Factory Simulation");
         stage.setScene(scene);
         stage.show();
@@ -211,12 +241,20 @@ public class FXApp extends Application {
      * Draws grid background.
      */
     private void drawGrid() {
-        int size = 50;
-        for (int x = 0; x < 1000; x += size) {
-            mapPane.getChildren().add(new Line(x, 0, x, 700));
+        double width = Math.max(mapPane.getPrefWidth(), MAP_WIDTH);
+        double height = Math.max(mapPane.getPrefHeight(), MAP_HEIGHT);
+        for (int x = 0; x < width; x += GRID_SIZE) {
+            Line line = new Line(x, 0, x, MAP_HEIGHT);
+            line.setStroke(Color.LIGHTGRAY);
+            line.setUserData(GRID_NODE);
+            line.setEndY(height);
+            mapPane.getChildren().add(line);
         }
-        for (int y = 0; y < 700; y += size) {
-            mapPane.getChildren().add(new Line(0, y, 1000, y));
+        for (int y = 0; y < height; y += GRID_SIZE) {
+            Line line = new Line(0, y, width, y);
+            line.setStroke(Color.LIGHTGRAY);
+            line.setUserData(GRID_NODE);
+            mapPane.getChildren().add(line);
         }
     }
 
@@ -225,30 +263,31 @@ public class FXApp extends Application {
      */
     private void drawBuildings() {
         List<Building> buildings = controller.getBuildings();
-        int i = 0;
 
         for (Building b : buildings) {
-            double x = (b.getX() == 0 && b.getY() == 0)
-                    ? 50 + (i % 6) * 100
-                    : b.getX() * 50;
+            double x = toScreenX(b.getX());
+            double y = toScreenY(b.getY());
 
-            double y = (b.getX() == 0 && b.getY() == 0)
-                    ? 50 + (i / 6) * 100
-                    : b.getY() * 50;
-
-            Rectangle rect = new Rectangle(x, y, 40, 40);
+            Rectangle rect = new Rectangle(x, y, BUILDING_SIZE, BUILDING_SIZE);
             rect.setFill(getColor(b));
 
             Label name = new Label(b.getName());
             name.setLayoutX(x);
             name.setLayoutY(y - 15);
 
+            Label coords = new Label("(" + b.getX() + ", " + b.getY() + ")");
+            coords.setStyle("-fx-font-size: 10px; -fx-text-fill: #555555;");
+            coords.setLayoutX(x);
+            coords.setLayoutY(y + BUILDING_SIZE + 2);
+
+            Tooltip tooltip = new Tooltip(b.getName() + " @ (" + b.getX() + ", " + b.getY() + ")");
+            Tooltip.install(rect, tooltip);
+            rect.setCursor(Cursor.HAND);
+
             rect.setOnMouseClicked(e -> handleClick(b, rect));
 
-            mapPane.getChildren().addAll(rect, name);
+            mapPane.getChildren().addAll(rect, name, coords);
             buildingNodes.put(b.getName(), rect);
-
-            i++;
         }
     }
 
@@ -280,44 +319,337 @@ public class FXApp extends Application {
         if (selectedSrc == null) {
             selectedSrc = b;
             srcBox.setValue(b.getName());
+            setStatus("Selected source building: " + b.getName());
         } else {
             String dst = b.getName();
             dstBox.setValue(dst);
 
             if (!selectedSrc.getName().equals(dst)) {
-                controller.connect(selectedSrc.getName(), dst);
-                connections.add(new String[]{selectedSrc.getName(), dst});
-                redrawConnections();
+                handleConnectAction(selectedSrc.getName(), dst);
+            } else {
+                setStatus("Choose a different destination building");
             }
 
             selectedSrc = null;
         }
     }
 
+    private void handleStepAction(String stepText) {
+        try {
+            int n = Integer.parseInt(stepText);
+            if (n <= 0) {
+                setStatus("Step count must be positive");
+                return;
+            }
+            controller.step(n);
+            refreshCycleDisplay();
+            refreshTransportSummary();
+            setStatus("Advanced simulation by " + n + " cycle(s)");
+        } catch (Exception ex) {
+            setStatus("Invalid step count");
+        }
+    }
+
+    private void handleFinishAction() {
+        controller.finish();
+        refreshCycleDisplay();
+        refreshTransportSummary();
+        setStatus("Simulation finished");
+    }
+
+    private void handleRequestAction(String raw, String building) {
+        if (raw == null || raw.trim().isEmpty()) {
+            setStatus("Enter an item before requesting");
+            return;
+        }
+
+        if (building == null) {
+            setStatus("Select a building to receive the request");
+            return;
+        }
+
+        String item = raw.trim().replace("'", "");
+
+        controller.request(item, building);
+        refreshTransportSummary();
+        setStatus("Requested '" + item + "' from '" + building + "'");
+    }
+
+    private void handleConnectAction(String src, String dst) {
+        if (src == null || dst == null || src.equals(dst)) {
+            setStatus("Choose two different buildings to connect");
+            return;
+        }
+
+        controller.connect(src, dst);
+        if (!controller.wasLastConnectSuccessful()) {
+            setStatus(controller.getLastConnectMessage());
+            setTransportStatus("Transport: connect failed");
+            redrawConnections();
+            return;
+        }
+        addConnection(src, dst);
+        redrawConnections();
+        int latency = controller.getTransitLatencyBetween(src, dst);
+        setTransportStatus("Transport: " + src + " -> " + dst
+                + " requires " + latency + " cycle(s)");
+        setStatus("Connected " + src + " -> " + dst
+                + " (transit latency: " + latency + " cycle(s))");
+    }
+
+    private void addConnection(String src, String dst) {
+        for (String[] conn : connections) {
+            if (conn[0].equals(src) && conn[1].equals(dst)) {
+                return;
+            }
+        }
+        connections.add(new String[] { src, dst });
+    }
+
     /**
-     * Redraws connection lines.
+     * Redraws connection roads on the grid.
      */
     private void redrawConnections() {
+        updateMapViewport();
         mapPane.getChildren().removeIf(node ->
-                node instanceof Line || node instanceof Polygon
-        );
+                GRID_NODE.equals(node.getUserData()) || ROAD_NODE.equals(node.getUserData()));
 
         drawGrid();
+
+        List<Road> roads = controller == null ? Collections.emptyList() : controller.getRoads();
+        if (!roads.isEmpty()) {
+            drawBackendRoadNetwork(roads);
+        }
+
+        drawAdjacentSourceConnections();
 
         for (String[] conn : connections) {
             Rectangle r1 = buildingNodes.get(conn[0]);
             Rectangle r2 = buildingNodes.get(conn[1]);
 
             if (r1 != null && r2 != null) {
-                double x1 = r1.getX() + 20;
-                double y1 = r1.getY() + 20;
-                double x2 = r2.getX() + 20;
-                double y2 = r2.getY() + 20;
-
-                mapPane.getChildren().add(new Line(x1, y1, x2, y2));
-                drawArrow(x1, y1, x2, y2);
+                drawRoadConnection(r1, r2);
             }
         }
+    }
+
+    private void drawAdjacentSourceConnections() {
+        if (controller == null) {
+            return;
+        }
+        Set<String> drawn = new HashSet<>();
+        for (Building building : controller.getBuildings()) {
+            for (Building source : building.getSources()) {
+                if (controller.getTransitLatencyBetween(source.getName(), building.getName()) != 0) {
+                    continue;
+                }
+                Rectangle srcRect = buildingNodes.get(source.getName());
+                Rectangle dstRect = buildingNodes.get(building.getName());
+                if (srcRect == null || dstRect == null) {
+                    continue;
+                }
+                String key = source.getName() + "->" + building.getName();
+                if (drawn.add(key)) {
+                    drawAdjacentConnection(srcRect, dstRect);
+                }
+            }
+        }
+    }
+
+    private void drawAdjacentConnection(Rectangle src, Rectangle dst) {
+        double[] start = connectionEndpoint(src, dst);
+        double[] end = connectionEndpoint(dst, src);
+        addRoadLink(start[0], start[1], end[0], end[1]);
+        drawArrow(start[0], start[1], end[0], end[1]);
+    }
+
+    private double[] connectionEndpoint(Rectangle from, Rectangle to) {
+        double fromCenterX = from.getX() + BUILDING_SIZE / 2;
+        double fromCenterY = from.getY() + BUILDING_SIZE / 2;
+        double toCenterX = to.getX() + BUILDING_SIZE / 2;
+        double toCenterY = to.getY() + BUILDING_SIZE / 2;
+
+        double dx = toCenterX - fromCenterX;
+        double dy = toCenterY - fromCenterY;
+        double offset = BUILDING_SIZE / 2;
+
+        if (Math.abs(dx) >= Math.abs(dy)) {
+            return new double[] { fromCenterX + Math.signum(dx) * offset, fromCenterY };
+        }
+        return new double[] { fromCenterX, fromCenterY + Math.signum(dy) * offset };
+    }
+
+    private void drawBackendRoadNetwork(List<Road> roads) {
+        for (Road road : roads) {
+            double centerX = toScreenX(road.getX()) + BUILDING_SIZE / 2;
+            double centerY = toScreenY(road.getY()) + BUILDING_SIZE / 2;
+            addRoadTile(centerX, centerY);
+        }
+
+        for (Road road : roads) {
+            double startX = toScreenX(road.getX()) + BUILDING_SIZE / 2;
+            double startY = toScreenY(road.getY()) + BUILDING_SIZE / 2;
+            for (String exit : road.getExits()) {
+                String[] parts = exit.split(",");
+                double endX = toScreenX(Integer.parseInt(parts[0])) + BUILDING_SIZE / 2;
+                double endY = toScreenY(Integer.parseInt(parts[1])) + BUILDING_SIZE / 2;
+                addRoadLink(startX, startY, endX, endY);
+                drawArrow(startX, startY, endX, endY);
+            }
+        }
+    }
+
+    private double toScreenX(int gridX) {
+        return (gridX - gridOriginX + 1) * GRID_SIZE;
+    }
+
+    private double toScreenY(int gridY) {
+        return (gridY - gridOriginY + 1) * GRID_SIZE;
+    }
+
+    private void updateMapViewport() {
+        if (controller == null) {
+            mapPane.setPrefSize(MAP_WIDTH, MAP_HEIGHT);
+            drawGrid();
+            return;
+        }
+
+        int minX = Integer.MAX_VALUE;
+        int minY = Integer.MAX_VALUE;
+        int maxX = Integer.MIN_VALUE;
+        int maxY = Integer.MIN_VALUE;
+
+        for (Building building : controller.getBuildings()) {
+            minX = Math.min(minX, building.getX());
+            minY = Math.min(minY, building.getY());
+            maxX = Math.max(maxX, building.getX());
+            maxY = Math.max(maxY, building.getY());
+        }
+
+        for (Road road : controller.getRoads()) {
+            minX = Math.min(minX, road.getX());
+            minY = Math.min(minY, road.getY());
+            maxX = Math.max(maxX, road.getX());
+            maxY = Math.max(maxY, road.getY());
+            for (String exit : road.getExits()) {
+                String[] parts = exit.split(",");
+                int ex = Integer.parseInt(parts[0]);
+                int ey = Integer.parseInt(parts[1]);
+                minX = Math.min(minX, ex);
+                minY = Math.min(minY, ey);
+                maxX = Math.max(maxX, ex);
+                maxY = Math.max(maxY, ey);
+            }
+        }
+
+        if (minX == Integer.MAX_VALUE) {
+            minX = 0;
+            minY = 0;
+            maxX = 0;
+            maxY = 0;
+        }
+
+        gridOriginX = minX;
+        gridOriginY = minY;
+
+        double width = Math.max(MAP_WIDTH, (maxX - minX + 3) * GRID_SIZE);
+        double height = Math.max(MAP_HEIGHT, (maxY - minY + 3) * GRID_SIZE);
+        mapPane.setPrefSize(width, height);
+        mapPane.getChildren().removeIf(node -> GRID_NODE.equals(node.getUserData()));
+        drawGrid();
+
+        if (mapScrollPane != null) {
+            Platform.runLater(() -> {
+                mapScrollPane.setHvalue(0.5);
+                mapScrollPane.setVvalue(0.5);
+            });
+        }
+    }
+
+    /**
+     * Draws an orthogonal, tile-based road path between two buildings.
+     */
+    private void drawRoadConnection(Rectangle src, Rectangle dst) {
+        List<double[]> waypoints = buildRoadWaypoints(src, dst);
+        for (int i = 0; i < waypoints.size() - 1; i++) {
+            double[] start = waypoints.get(i);
+            double[] end = waypoints.get(i + 1);
+            drawRoadSegment(start[0], start[1], end[0], end[1]);
+        }
+    }
+
+    private List<double[]> buildRoadWaypoints(Rectangle src, Rectangle dst) {
+        double x1 = src.getX() + BUILDING_SIZE / 2;
+        double y1 = src.getY() + BUILDING_SIZE / 2;
+        double x2 = dst.getX() + BUILDING_SIZE / 2;
+        double y2 = dst.getY() + BUILDING_SIZE / 2;
+
+        List<double[]> points = new ArrayList<>();
+        points.add(new double[] { x1, y1 });
+
+        if (x1 != x2) {
+            points.add(new double[] { x2, y1 });
+        }
+        if (y1 != y2) {
+            points.add(new double[] { x2, y2 });
+        }
+
+        return points;
+    }
+
+    private void drawRoadSegment(double x1, double y1, double x2, double y2) {
+        double currentX = x1;
+        double currentY = y1;
+        double stepX = Double.compare(x2, x1) * GRID_SIZE;
+        double stepY = Double.compare(y2, y1) * GRID_SIZE;
+
+        addRoadTile(currentX, currentY);
+
+        while (currentX != x2 || currentY != y2) {
+            double prevX = currentX;
+            double prevY = currentY;
+            if (currentX != x2) {
+                currentX += stepX;
+            } else {
+                currentY += stepY;
+            }
+            addRoadLink(prevX, prevY, currentX, currentY);
+            addRoadTile(currentX, currentY);
+        }
+
+        drawArrow(x1, y1, x2, y2);
+    }
+
+    private void addRoadLink(double x1, double y1, double x2, double y2) {
+        Line roadLink = new Line(x1, y1, x2, y2);
+        roadLink.setStroke(Color.web("#38424a"));
+        roadLink.setStrokeWidth(ROAD_LINK_WIDTH);
+        roadLink.setOpacity(0.95);
+        roadLink.setUserData(ROAD_NODE);
+        mapPane.getChildren().add(roadLink);
+
+        Line roadStripe = new Line(x1, y1, x2, y2);
+        roadStripe.setStroke(Color.web("#d8eef7"));
+        roadStripe.setStrokeWidth(2.2);
+        roadStripe.getStrokeDashArray().addAll(6.0, 8.0);
+        roadStripe.setOpacity(0.9);
+        roadStripe.setUserData(ROAD_NODE);
+        mapPane.getChildren().add(roadStripe);
+    }
+
+    private void addRoadTile(double centerX, double centerY) {
+        Rectangle road = new Rectangle(
+                centerX - ROAD_SIZE / 2,
+                centerY - ROAD_SIZE / 2,
+                ROAD_SIZE,
+                ROAD_SIZE);
+        road.setArcWidth(8);
+        road.setArcHeight(8);
+        road.setFill(Color.web("#2e373e"));
+        road.setStroke(Color.web("#d8eef7"));
+        road.setStrokeWidth(1.4);
+        road.setUserData(ROAD_NODE);
+        mapPane.getChildren().add(road);
     }
 
     /**
@@ -325,17 +657,20 @@ public class FXApp extends Application {
      */
     private void drawArrow(double x1, double y1, double x2, double y2) {
         double angle = Math.atan2(y2 - y1, x2 - x1);
-        double size = 10;
+        double size = 8;
+        double tipX = x2 - Math.cos(angle) * 8;
+        double tipY = y2 - Math.sin(angle) * 8;
 
         Polygon arrow = new Polygon(
-                x2, y2,
-                x2 - size * Math.cos(angle - Math.PI / 6),
-                y2 - size * Math.sin(angle - Math.PI / 6),
-                x2 - size * Math.cos(angle + Math.PI / 6),
-                y2 - size * Math.sin(angle + Math.PI / 6)
+                tipX, tipY,
+                tipX - size * Math.cos(angle - Math.PI / 6),
+                tipY - size * Math.sin(angle - Math.PI / 6),
+                tipX - size * Math.cos(angle + Math.PI / 6),
+                tipY - size * Math.sin(angle + Math.PI / 6)
         );
 
-        arrow.setFill(Color.BLACK);
+        arrow.setFill(Color.web("#f4c542"));
+        arrow.setUserData(ROAD_NODE);
         mapPane.getChildren().add(arrow);
     }
 
@@ -346,14 +681,89 @@ public class FXApp extends Application {
         java.io.PrintStream ps = new java.io.PrintStream(new java.io.OutputStream() {
             @Override
             public void write(int b) {
-                Platform.runLater(() ->
-                        logArea.appendText(String.valueOf((char) b))
-                );
+                char ch = (char) b;
+                Platform.runLater(() -> {
+                    logArea.appendText(String.valueOf(ch));
+                    captureLogChar(ch);
+                });
             }
         });
 
         System.setOut(ps);
         System.setErr(ps);
+    }
+
+    private void refreshCycleDisplay() {
+        if (cycleLabel != null && controller != null) {
+            cycleLabel.setText("Cycle: " + controller.getCurrentCycle());
+        }
+    }
+
+    private void refreshTransportSummary() {
+        if (transportLabel == null || controller == null) {
+            return;
+        }
+        int roadCount = controller.getRoads().size();
+        if (roadCount > 0) {
+            transportLabel.setText("Transport: " + roadCount + " road tile(s) active");
+        }
+    }
+
+    private void captureLogChar(char ch) {
+        if (ch == '\r') {
+            return;
+        }
+        if (ch == '\n') {
+            processLogLine(logLineBuffer.toString());
+            logLineBuffer.setLength(0);
+            return;
+        }
+        logLineBuffer.append(ch);
+    }
+
+    private void processLogLine(String line) {
+        String summary = summarizeTransportEvent(line);
+        if (summary != null) {
+            setTransportStatus(summary);
+        }
+    }
+
+    private String summarizeTransportEvent(String line) {
+        if (line == null) {
+            return null;
+        }
+        String trimmed = line.trim();
+        if (trimmed.isEmpty()) {
+            return null;
+        }
+        if (trimmed.startsWith("[connect]")) {
+            return "Transport: " + trimmed.substring("[connect]".length()).trim();
+        }
+        if (trimmed.startsWith("[in transit]")) {
+            return "Transport: item in transit";
+        }
+        if (trimmed.startsWith("[ingredient delivered]")) {
+            return "Transport: ingredient delivered";
+        }
+        if (trimmed.startsWith("[order complete]")) {
+            return "Transport: order completed";
+        }
+        if (trimmed.startsWith("Simulation completed")) {
+            return "Transport: all deliveries completed";
+        }
+        return null;
+    }
+
+    private void setStatus(String message) {
+        if (statusLabel != null) {
+            statusLabel.setText(message);
+        }
+    }
+
+    private void setTransportStatus(String message) {
+        if (transportLabel != null) {
+            transportLabel.setText(message);
+        }
     }
 
     public static void main(String[] args) {
