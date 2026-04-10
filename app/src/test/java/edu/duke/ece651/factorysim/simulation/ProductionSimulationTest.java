@@ -197,6 +197,7 @@ class ProductionSimulationTest {
     void testConnectUnknownSrcPrintsError() {
         sim.connect("no-such", "Ha");
         assertTrue(outBuf.toString().contains("not found"));
+        assertEquals(false, sim.wasLastConnectSuccessful());
     }
 
     @Test
@@ -224,6 +225,7 @@ class ProductionSimulationTest {
         sim.connect("M", "Ha");
         assertTrue(outBuf.toString().contains("[connect]"));
         assertTrue(outBuf.toString().contains("M -> Ha"));
+        assertTrue(sim.wasLastConnectSuccessful());
     }
 
     @Test
@@ -346,5 +348,17 @@ class ProductionSimulationTest {
         farSim.connect("M", "Ha");
         // Two intermediate road tiles → latency = 2.
         assertEquals(2, farSim.getTransitLatencyBetween("M", "Ha"));
+    }
+
+    @Test
+    void testLastConnectMessageTracksFailureAndSuccess() {
+        sim.connect("missing", "Ha");
+        assertTrue(sim.getLastConnectMessage().contains("missing"));
+        assertEquals(false, sim.wasLastConnectSuccessful());
+
+        outBuf.reset();
+        sim.connect("M", "Ha");
+        assertTrue(sim.getLastConnectMessage().contains("[connect] M -> Ha"));
+        assertTrue(sim.wasLastConnectSuccessful());
     }
 }

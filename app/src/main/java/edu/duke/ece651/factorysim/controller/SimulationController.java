@@ -65,4 +65,18 @@ public class SimulationController {
     }
     return 0;
   }
+
+  public boolean wasLastConnectSuccessful() {
+    if (simulation instanceof ProductionSimulation) {
+      return ((ProductionSimulation) simulation).wasLastConnectSuccessful();
+    }
+    return true;
+  }
+
+  public String getLastConnectMessage() {
+    if (simulation instanceof ProductionSimulation) {
+      return ((ProductionSimulation) simulation).getLastConnectMessage();
+    }
+    return "";
+  }
 }
