@@ -63,6 +63,10 @@ public class ProductionSimulation implements Simulation {
      */
     private final TreeMap<Integer, List<PendingDelivery>> pendingDeliveries = new TreeMap<>();
 
+    /** Most recent connect command result for UI feedback. */
+    private boolean lastConnectSucceeded = true;
+    private String lastConnectMessage = "";
+
     // -----------------------------------------------------------------------
     // Constructor
     // -----------------------------------------------------------------------
@@ -185,11 +189,15 @@ public class ProductionSimulation implements Simulation {
         Building target = findBuilding(dst);
 
         if (source == null) {
-            out.println("Error: building '" + src + "' not found.");
+            lastConnectSucceeded = false;
+            lastConnectMessage = "Error: building '" + src + "' not found.";
+            out.println(lastConnectMessage);
             return;
         }
         if (target == null) {
-            out.println("Error: building '" + dst + "' not found.");
+            lastConnectSucceeded = false;
+            lastConnectMessage = "Error: building '" + dst + "' not found.";
+            out.println(lastConnectMessage);
             return;
         }
 
@@ -199,11 +207,15 @@ public class ProductionSimulation implements Simulation {
                 target.addSource(source);
             }
             int latency = getTransitLatency(src, dst);
-            out.println("[connect] " + src + " -> " + dst
-                    + " (transit latency: " + latency + " cycle(s))");
+            lastConnectSucceeded = true;
+            lastConnectMessage = "[connect] " + src + " -> " + dst
+                    + " (transit latency: " + latency + " cycle(s))";
+            out.println(lastConnectMessage);
         } catch (IllegalStateException e) {
-            out.println("Error: cannot connect '" + src + "' to '" + dst
-                    + "': " + e.getMessage());
+            lastConnectSucceeded = false;
+            lastConnectMessage = "Error: cannot connect '" + src + "' to '" + dst
+                    + "': " + e.getMessage();
+            out.println(lastConnectMessage);
         }
     }
 
@@ -361,6 +373,14 @@ public class ProductionSimulation implements Simulation {
      */
     public List<Road> getRoads() {
         return new ArrayList<>(world.getRoads());
+    }
+
+    public boolean wasLastConnectSuccessful() {
+        return lastConnectSucceeded;
+    }
+
+    public String getLastConnectMessage() {
+        return lastConnectMessage;
     }
 
     // -----------------------------------------------------------------------

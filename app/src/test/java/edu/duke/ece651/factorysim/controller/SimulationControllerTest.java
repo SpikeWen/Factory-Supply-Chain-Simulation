@@ -128,4 +128,27 @@ public class SimulationControllerTest {
 
         assertEquals(0, controller.getTransitLatencyBetween("M1", "F1"));
     }
+
+    @Test
+    public void testLastConnectStatus_withProductionSimulation() {
+        ProductionSimulation sim = mock(ProductionSimulation.class);
+        when(sim.wasLastConnectSuccessful()).thenReturn(false);
+        when(sim.getLastConnectMessage()).thenReturn("connect failed");
+
+        SimulationController controller = new SimulationController(sim);
+
+        assertEquals(false, controller.wasLastConnectSuccessful());
+        assertEquals("connect failed", controller.getLastConnectMessage());
+        verify(sim).wasLastConnectSuccessful();
+        verify(sim).getLastConnectMessage();
+    }
+
+    @Test
+    public void testLastConnectStatus_withNonProductionSimulation() {
+        Simulation sim = mock(Simulation.class);
+        SimulationController controller = new SimulationController(sim);
+
+        assertTrue(controller.wasLastConnectSuccessful());
+        assertEquals("", controller.getLastConnectMessage());
+    }
 }

@@ -142,26 +142,11 @@ public class FXApp extends Application {
         finishBtn.setCursor(Cursor.HAND);
 
         stepBtn.setOnAction(e -> {
-            try {
-                int n = Integer.parseInt(stepInput.getText());
-                if (n <= 0) {
-                    setStatus("Step count must be positive");
-                    return;
-                }
-                controller.step(n);
-                refreshCycleDisplay();
-                refreshTransportSummary();
-                setStatus("Advanced simulation by " + n + " cycle(s)");
-            } catch (Exception ex) {
-                setStatus("Invalid step count");
-            }
+            handleStepAction(stepInput.getText());
         });
 
         finishBtn.setOnAction(e -> {
-            controller.finish();
-            refreshCycleDisplay();
-            refreshTransportSummary();
-            setStatus("Simulation finished");
+            handleFinishAction();
         });
 
         // ===== Request =====
@@ -173,24 +158,7 @@ public class FXApp extends Application {
         requestBtn.setCursor(Cursor.HAND);
 
         requestBtn.setOnAction(e -> {
-            String raw = itemField.getText();
-            String building = requestBox.getValue();
-
-            if (raw == null || raw.trim().isEmpty()) {
-                setStatus("Enter an item before requesting");
-                return;
-            }
-
-            if (building == null) {
-                setStatus("Select a building to receive the request");
-                return;
-            }
-
-            String item = raw.trim().replace("'", "");
-
-            controller.request(item, building);
-            refreshTransportSummary();
-            setStatus("Requested '" + item + "' from '" + building + "'");
+            handleRequestAction(itemField.getText(), requestBox.getValue());
         });
 
         // ===== Connect =====
@@ -198,22 +166,7 @@ public class FXApp extends Application {
         connectBtn.setCursor(Cursor.HAND);
 
         connectBtn.setOnAction(e -> {
-            String src = srcBox.getValue();
-            String dst = dstBox.getValue();
-
-            if (src == null || dst == null || src.equals(dst)) {
-                setStatus("Choose two different buildings to connect");
-                return;
-            }
-
-            controller.connect(src, dst);
-            addConnection(src, dst);
-            redrawConnections();
-            int latency = controller.getTransitLatencyBetween(src, dst);
-            setTransportStatus("Transport: " + src + " -> " + dst
-                    + " requires " + latency + " cycle(s)");
-            setStatus("Connected " + src + " -> " + dst
-                    + " (transit latency: " + latency + " cycle(s))");
+            handleConnectAction(srcBox.getValue(), dstBox.getValue());
         });
 
         // ===== Verbosity =====
@@ -372,20 +325,76 @@ public class FXApp extends Application {
             dstBox.setValue(dst);
 
             if (!selectedSrc.getName().equals(dst)) {
-                controller.connect(selectedSrc.getName(), dst);
-                addConnection(selectedSrc.getName(), dst);
-                redrawConnections();
-                int latency = controller.getTransitLatencyBetween(selectedSrc.getName(), dst);
-                setTransportStatus("Transport: " + selectedSrc.getName() + " -> " + dst
-                        + " requires " + latency + " cycle(s)");
-                setStatus("Connected " + selectedSrc.getName() + " -> " + dst
-                        + " (transit latency: " + latency + " cycle(s))");
+                handleConnectAction(selectedSrc.getName(), dst);
             } else {
                 setStatus("Choose a different destination building");
             }
 
             selectedSrc = null;
         }
+    }
+
+    private void handleStepAction(String stepText) {
+        try {
+            int n = Integer.parseInt(stepText);
+            if (n <= 0) {
+                setStatus("Step count must be positive");
+                return;
+            }
+            controller.step(n);
+            refreshCycleDisplay();
+            refreshTransportSummary();
+            setStatus("Advanced simulation by " + n + " cycle(s)");
+        } catch (Exception ex) {
+            setStatus("Invalid step count");
+        }
+    }
+
+    private void handleFinishAction() {
+        controller.finish();
+        refreshCycleDisplay();
+        refreshTransportSummary();
+        setStatus("Simulation finished");
+    }
+
+    private void handleRequestAction(String raw, String building) {
+        if (raw == null || raw.trim().isEmpty()) {
+            setStatus("Enter an item before requesting");
+            return;
+        }
+
+        if (building == null) {
+            setStatus("Select a building to receive the request");
+            return;
+        }
+
+        String item = raw.trim().replace("'", "");
+
+        controller.request(item, building);
+        refreshTransportSummary();
+        setStatus("Requested '" + item + "' from '" + building + "'");
+    }
+
+    private void handleConnectAction(String src, String dst) {
+        if (src == null || dst == null || src.equals(dst)) {
+            setStatus("Choose two different buildings to connect");
+            return;
+        }
+
+        controller.connect(src, dst);
+        if (!controller.wasLastConnectSuccessful()) {
+            setStatus(controller.getLastConnectMessage());
+            setTransportStatus("Transport: connect failed");
+            redrawConnections();
+            return;
+        }
+        addConnection(src, dst);
+        redrawConnections();
+        int latency = controller.getTransitLatencyBetween(src, dst);
+        setTransportStatus("Transport: " + src + " -> " + dst
+                + " requires " + latency + " cycle(s)");
+        setStatus("Connected " + src + " -> " + dst
+                + " (transit latency: " + latency + " cycle(s))");
     }
 
     private void addConnection(String src, String dst) {
@@ -410,8 +419,9 @@ public class FXApp extends Application {
         List<Road> roads = controller == null ? Collections.emptyList() : controller.getRoads();
         if (!roads.isEmpty()) {
             drawBackendRoadNetwork(roads);
-            return;
         }
+
+        drawAdjacentSourceConnections();
 
         for (String[] conn : connections) {
             Rectangle r1 = buildingNodes.get(conn[0]);
@@ -421,6 +431,52 @@ public class FXApp extends Application {
                 drawRoadConnection(r1, r2);
             }
         }
+    }
+
+    private void drawAdjacentSourceConnections() {
+        if (controller == null) {
+            return;
+        }
+        Set<String> drawn = new HashSet<>();
+        for (Building building : controller.getBuildings()) {
+            for (Building source : building.getSources()) {
+                if (controller.getTransitLatencyBetween(source.getName(), building.getName()) != 0) {
+                    continue;
+                }
+                Rectangle srcRect = buildingNodes.get(source.getName());
+                Rectangle dstRect = buildingNodes.get(building.getName());
+                if (srcRect == null || dstRect == null) {
+                    continue;
+                }
+                String key = source.getName() + "->" + building.getName();
+                if (drawn.add(key)) {
+                    drawAdjacentConnection(srcRect, dstRect);
+                }
+            }
+        }
+    }
+
+    private void drawAdjacentConnection(Rectangle src, Rectangle dst) {
+        double[] start = connectionEndpoint(src, dst);
+        double[] end = connectionEndpoint(dst, src);
+        addRoadLink(start[0], start[1], end[0], end[1]);
+        drawArrow(start[0], start[1], end[0], end[1]);
+    }
+
+    private double[] connectionEndpoint(Rectangle from, Rectangle to) {
+        double fromCenterX = from.getX() + BUILDING_SIZE / 2;
+        double fromCenterY = from.getY() + BUILDING_SIZE / 2;
+        double toCenterX = to.getX() + BUILDING_SIZE / 2;
+        double toCenterY = to.getY() + BUILDING_SIZE / 2;
+
+        double dx = toCenterX - fromCenterX;
+        double dy = toCenterY - fromCenterY;
+        double offset = BUILDING_SIZE / 2;
+
+        if (Math.abs(dx) >= Math.abs(dy)) {
+            return new double[] { fromCenterX + Math.signum(dx) * offset, fromCenterY };
+        }
+        return new double[] { fromCenterX, fromCenterY + Math.signum(dy) * offset };
     }
 
     private void drawBackendRoadNetwork(List<Road> roads) {

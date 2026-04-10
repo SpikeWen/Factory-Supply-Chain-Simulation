@@ -1,6 +1,7 @@
 package edu.duke.ece651.factorysim.gui;
 
 import java.io.PrintStream;
+import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -9,6 +10,11 @@ import edu.duke.ece651.factorysim.model.Building;
 import edu.duke.ece651.factorysim.model.Recipe;
 import edu.duke.ece651.factorysim.model.Road;
 import edu.duke.ece651.factorysim.simulation.Simulation;
+import javafx.scene.control.ComboBox;
+import javafx.scene.control.Label;
+import javafx.scene.control.TextArea;
+import javafx.scene.control.ScrollPane;
+import javafx.scene.layout.Pane;
 
 class DummyBuilding extends Building {
     public DummyBuilding(String name) {
@@ -87,6 +93,8 @@ class DummySimulation implements Simulation {
 class RecordingController extends SimulationController {
     private final List<Building> buildings;
     private final int latency;
+    private final boolean connectSucceeds;
+    private final String connectMessage;
     int stepCount = 0;
     int connectCount = 0;
     int finishCount = 0;
@@ -101,9 +109,16 @@ class RecordingController extends SimulationController {
     }
 
     public RecordingController(List<Building> buildings, int latency) {
+        this(buildings, latency, true, "");
+    }
+
+    public RecordingController(List<Building> buildings, int latency,
+                               boolean connectSucceeds, String connectMessage) {
         super(new DummySimulation());
         this.buildings = buildings;
         this.latency = latency;
+        this.connectSucceeds = connectSucceeds;
+        this.connectMessage = connectMessage;
     }
 
     @Override
@@ -147,6 +162,16 @@ class RecordingController extends SimulationController {
     @Override
     public int getTransitLatencyBetween(String src, String dst) {
         return latency;
+    }
+
+    @Override
+    public boolean wasLastConnectSuccessful() {
+        return connectSucceeds;
+    }
+
+    @Override
+    public String getLastConnectMessage() {
+        return connectMessage;
     }
 }
 
@@ -200,5 +225,49 @@ class TestFXApp extends FXApp {
     @Override
     protected SimulationController createController(String inputFile) {
         return controller;
+    }
+}
+
+class HeadlessStartFXApp extends FXApp {
+    private final SimulationController controller;
+
+    public HeadlessStartFXApp(SimulationController controller) {
+        this.controller = controller;
+    }
+
+    private void setField(String name, Object value) {
+        try {
+            Field field = FXApp.class.getDeclaredField(name);
+            field.setAccessible(true);
+            field.set(this, value);
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    @Override
+    protected String resolveInputFile() {
+        return "dummy.json";
+    }
+
+    @Override
+    protected SimulationController createController(String inputFile) {
+        return controller;
+    }
+
+    @Override
+    protected void buildUI(javafx.stage.Stage stage) {
+        Pane mapPane = new Pane();
+        setField("mapPane", mapPane);
+        setField("mapScrollPane", new ScrollPane(mapPane));
+        setField("cycleLabel", new Label("Cycle: 0"));
+        setField("statusLabel", new Label("Loading simulation..."));
+        setField("transportLabel", new Label("Transport: waiting for events"));
+        setField("srcBox", new ComboBox<String>());
+        setField("dstBox", new ComboBox<String>());
+        setField("requestBox", new ComboBox<String>());
+        setField("logArea", new TextArea());
+        setField("buildingNodes", new java.util.HashMap<String, javafx.scene.shape.Rectangle>());
+        setField("connections", new java.util.ArrayList<String[]>());
     }
 }
