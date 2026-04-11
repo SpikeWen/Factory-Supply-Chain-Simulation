@@ -8,6 +8,8 @@ import edu.duke.ece651.factorysim.simulation.Simulation;
 import javafx.application.Application;
 import javafx.application.Platform;
 import javafx.geometry.Insets;
+import javafx.geometry.Pos;
+import javafx.scene.Node;
 import javafx.scene.Cursor;
 import javafx.scene.Scene;
 import javafx.scene.control.*;
@@ -24,11 +26,12 @@ public class FXApp extends Application {
     private static final int GRID_SIZE = 50;
     private static final int MAP_WIDTH = 1000;
     private static final int MAP_HEIGHT = 700;
-    private static final double BUILDING_SIZE = 40;
+    private static final double BUILDING_SIZE = 26;
     private static final double ROAD_SIZE = 14;
     private static final double ROAD_LINK_WIDTH = 10;
     private static final String GRID_NODE = "grid";
     private static final String ROAD_NODE = "road";
+    private static final String BUILDING_NODE = "building";
 
     private SimulationController controller;
     private Pane mapPane;
@@ -64,7 +67,6 @@ public class FXApp extends Application {
         controller = createController(inputFile);
 
         updateMapViewport();
-        drawBuildings();
         initDropdowns();
         redrawConnections();
         refreshCycleDisplay();
@@ -265,20 +267,31 @@ public class FXApp extends Application {
         List<Building> buildings = controller.getBuildings();
 
         for (Building b : buildings) {
-            double x = toScreenX(b.getX());
-            double y = toScreenY(b.getY());
+            double x = toBuildingX(b.getX());
+            double y = toBuildingY(b.getY());
 
             Rectangle rect = new Rectangle(x, y, BUILDING_SIZE, BUILDING_SIZE);
             rect.setFill(getColor(b));
+            rect.setArcWidth(8);
+            rect.setArcHeight(8);
+            rect.setUserData(BUILDING_NODE);
 
             Label name = new Label(b.getName());
+            name.setMinWidth(BUILDING_SIZE);
+            name.setPrefWidth(BUILDING_SIZE);
+            name.setMaxWidth(BUILDING_SIZE);
+            name.setAlignment(Pos.CENTER);
+            name.setStyle("-fx-font-size: 10px; -fx-font-weight: bold;");
             name.setLayoutX(x);
-            name.setLayoutY(y - 15);
+            name.setLayoutY(y + (BUILDING_SIZE - 16) / 2.0);
+            name.setMouseTransparent(true);
+            name.setUserData(BUILDING_NODE);
 
             Label coords = new Label("(" + b.getX() + ", " + b.getY() + ")");
             coords.setStyle("-fx-font-size: 10px; -fx-text-fill: #555555;");
-            coords.setLayoutX(x);
+            coords.setLayoutX(x - 6);
             coords.setLayoutY(y + BUILDING_SIZE + 2);
+            coords.setUserData(BUILDING_NODE);
 
             Tooltip tooltip = new Tooltip(b.getName() + " @ (" + b.getX() + ", " + b.getY() + ")");
             Tooltip.install(rect, tooltip);
@@ -415,20 +428,33 @@ public class FXApp extends Application {
                 GRID_NODE.equals(node.getUserData()) || ROAD_NODE.equals(node.getUserData()));
 
         drawGrid();
+        redrawBuildings();
 
         List<Road> roads = controller == null ? Collections.emptyList() : controller.getRoads();
         if (!roads.isEmpty()) {
             drawBackendRoadNetwork(roads);
+            drawBuildingRoadConnections(roads);
         }
 
         drawAdjacentSourceConnections();
+        normalizeLayering();
+    }
 
-        for (String[] conn : connections) {
-            Rectangle r1 = buildingNodes.get(conn[0]);
-            Rectangle r2 = buildingNodes.get(conn[1]);
-
-            if (r1 != null && r2 != null) {
-                drawRoadConnection(r1, r2);
+    private void redrawBuildings() {
+        String selectedName = selectedSrc == null ? null : selectedSrc.getName();
+        mapPane.getChildren().removeIf(node -> BUILDING_NODE.equals(node.getUserData()));
+        buildingNodes.clear();
+        selectedRect = null;
+        if (controller == null) {
+            return;
+        }
+        drawBuildings();
+        if (selectedName != null) {
+            Rectangle rect = buildingNodes.get(selectedName);
+            if (rect != null) {
+                rect.setStroke(Color.RED);
+                rect.setStrokeWidth(3);
+                selectedRect = rect;
             }
         }
     }
@@ -480,22 +506,171 @@ public class FXApp extends Application {
     }
 
     private void drawBackendRoadNetwork(List<Road> roads) {
+        Set<String> roadKeys = new HashSet<>();
         for (Road road : roads) {
-            double centerX = toScreenX(road.getX()) + BUILDING_SIZE / 2;
-            double centerY = toScreenY(road.getY()) + BUILDING_SIZE / 2;
+            roadKeys.add(roadKey(road.getX(), road.getY()));
+            double centerX = toCellCenterX(road.getX());
+            double centerY = toCellCenterY(road.getY());
             addRoadTile(centerX, centerY);
         }
 
         for (Road road : roads) {
-            double startX = toScreenX(road.getX()) + BUILDING_SIZE / 2;
-            double startY = toScreenY(road.getY()) + BUILDING_SIZE / 2;
+            double startX = toCellCenterX(road.getX());
+            double startY = toCellCenterY(road.getY());
             for (String exit : road.getExits()) {
                 String[] parts = exit.split(",");
-                double endX = toScreenX(Integer.parseInt(parts[0])) + BUILDING_SIZE / 2;
-                double endY = toScreenY(Integer.parseInt(parts[1])) + BUILDING_SIZE / 2;
+                int exitX = Integer.parseInt(parts[0]);
+                int exitY = Integer.parseInt(parts[1]);
+                if (!roadKeys.contains(roadKey(exitX, exitY))) {
+                    continue;
+                }
+                double endX = toCellCenterX(exitX);
+                double endY = toCellCenterY(exitY);
                 addRoadLink(startX, startY, endX, endY);
                 drawArrow(startX, startY, endX, endY);
             }
+        }
+    }
+
+    private void drawBuildingRoadConnections(List<Road> roads) {
+        if (controller == null) {
+            return;
+        }
+
+        Map<String, Road> roadsByPosition = new HashMap<>();
+        for (Road road : roads) {
+            roadsByPosition.put(roadKey(road.getX(), road.getY()), road);
+        }
+
+        Map<String, Building> buildingsByPosition = new HashMap<>();
+        for (Building building : controller.getBuildings()) {
+            buildingsByPosition.put(roadKey(building.getX(), building.getY()), building);
+        }
+
+        Set<String> drawn = new HashSet<>();
+        for (Road road : roads) {
+            for (String exit : road.getExits()) {
+                Building target = buildingsByPosition.get(exit);
+                if (target == null) {
+                    continue;
+                }
+                Rectangle rect = buildingNodes.get(target.getName());
+                if (rect == null) {
+                    continue;
+                }
+                String key = roadKey(road.getX(), road.getY()) + "->" + target.getName();
+                if (drawn.add(key)) {
+                    drawRoadToBuildingConnector(rect, road.getX(), road.getY());
+                }
+            }
+        }
+
+        for (Building target : controller.getBuildings()) {
+            Rectangle targetRect = buildingNodes.get(target.getName());
+            if (targetRect == null) {
+                continue;
+            }
+            for (Building source : target.getSources()) {
+                if (controller.getTransitLatencyBetween(source.getName(), target.getName()) <= 0) {
+                    continue;
+                }
+                Rectangle sourceRect = buildingNodes.get(source.getName());
+                if (sourceRect == null) {
+                    continue;
+                }
+                for (Road road : findAdjacentRoadsThatReachTarget(source, target, roadsByPosition)) {
+                    String key = source.getName() + "->" + roadKey(road.getX(), road.getY());
+                    if (drawn.add(key)) {
+                        drawBuildingToRoadConnector(sourceRect, road.getX(), road.getY());
+                    }
+                }
+            }
+        }
+    }
+
+    private List<Road> findAdjacentRoadsThatReachTarget(Building source,
+                                                        Building target,
+                                                        Map<String, Road> roadsByPosition) {
+        List<Road> matches = new ArrayList<>();
+        int[][] dirs = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
+        for (int[] dir : dirs) {
+            int rx = source.getX() + dir[0];
+            int ry = source.getY() + dir[1];
+            Road road = roadsByPosition.get(roadKey(rx, ry));
+            if (road == null) {
+                continue;
+            }
+            if (roadReachesBuilding(road, target, roadsByPosition)) {
+                matches.add(road);
+            }
+        }
+        return matches;
+    }
+
+    private boolean roadReachesBuilding(Road startRoad,
+                                        Building target,
+                                        Map<String, Road> roadsByPosition) {
+        String targetKey = roadKey(target.getX(), target.getY());
+        Deque<Road> queue = new ArrayDeque<>();
+        Set<String> visited = new HashSet<>();
+        queue.add(startRoad);
+        visited.add(roadKey(startRoad.getX(), startRoad.getY()));
+
+        while (!queue.isEmpty()) {
+            Road road = queue.removeFirst();
+            for (String exit : road.getExits()) {
+                if (targetKey.equals(exit)) {
+                    return true;
+                }
+                Road next = roadsByPosition.get(exit);
+                if (next == null) {
+                    continue;
+                }
+                String nextKey = roadKey(next.getX(), next.getY());
+                if (visited.add(nextKey)) {
+                    queue.addLast(next);
+                }
+            }
+        }
+        return false;
+    }
+
+    private void drawRoadToBuildingConnector(Rectangle building, int roadGridX, int roadGridY) {
+        drawBuildingRoadConnector(building, roadGridX, roadGridY, false);
+    }
+
+    private void drawBuildingToRoadConnector(Rectangle building, int roadGridX, int roadGridY) {
+        drawBuildingRoadConnector(building, roadGridX, roadGridY, true);
+    }
+
+    private void drawBuildingRoadConnector(Rectangle building,
+                                           int roadGridX,
+                                           int roadGridY,
+                                           boolean towardRoad) {
+        double buildingCenterX = building.getX() + BUILDING_SIZE / 2;
+        double buildingCenterY = building.getY() + BUILDING_SIZE / 2;
+        double roadCenterX = toCellCenterX(roadGridX);
+        double roadCenterY = toCellCenterY(roadGridY);
+
+        double dx = roadCenterX - buildingCenterX;
+        double dy = roadCenterY - buildingCenterY;
+        double offset = BUILDING_SIZE / 2;
+
+        double startX;
+        double startY;
+        if (Math.abs(dx) >= Math.abs(dy)) {
+            startX = buildingCenterX + Math.signum(dx) * offset;
+            startY = buildingCenterY;
+        } else {
+            startX = buildingCenterX;
+            startY = buildingCenterY + Math.signum(dy) * offset;
+        }
+
+        addRoadLink(startX, startY, roadCenterX, roadCenterY);
+        if (towardRoad) {
+            drawArrow(startX, startY, roadCenterX, roadCenterY);
+        } else {
+            drawArrow(roadCenterX, roadCenterY, startX, startY);
         }
     }
 
@@ -507,7 +682,32 @@ public class FXApp extends Application {
         return (gridY - gridOriginY + 1) * GRID_SIZE;
     }
 
+    private double toBuildingX(int gridX) {
+        return toCellCenterX(gridX) - BUILDING_SIZE / 2.0;
+    }
+
+    private double toBuildingY(int gridY) {
+        return toCellCenterY(gridY) - BUILDING_SIZE / 2.0;
+    }
+
+    private double toCellCenterX(int gridX) {
+        return toScreenX(gridX) + GRID_SIZE / 2.0;
+    }
+
+    private double toCellCenterY(int gridY) {
+        return toScreenY(gridY) + GRID_SIZE / 2.0;
+    }
+
     private void updateMapViewport() {
+        double previousWidth = mapPane == null ? 0 : mapPane.getPrefWidth();
+        double previousHeight = mapPane == null ? 0 : mapPane.getPrefHeight();
+        int previousOriginX = gridOriginX;
+        int previousOriginY = gridOriginY;
+        double previousH = mapScrollPane == null ? 0 : mapScrollPane.getHvalue();
+        double previousV = mapScrollPane == null ? 0 : mapScrollPane.getVvalue();
+        double viewportWidth = mapScrollPane == null ? 0 : mapScrollPane.getViewportBounds().getWidth();
+        double viewportHeight = mapScrollPane == null ? 0 : mapScrollPane.getViewportBounds().getHeight();
+
         if (controller == null) {
             mapPane.setPrefSize(MAP_WIDTH, MAP_HEIGHT);
             drawGrid();
@@ -559,11 +759,27 @@ public class FXApp extends Application {
         drawGrid();
 
         if (mapScrollPane != null) {
+            double oldScrollableWidth = Math.max(0, previousWidth - viewportWidth);
+            double oldScrollableHeight = Math.max(0, previousHeight - viewportHeight);
+            double oldOffsetX = previousH * oldScrollableWidth;
+            double oldOffsetY = previousV * oldScrollableHeight;
+            double shiftX = (previousOriginX - gridOriginX) * GRID_SIZE;
+            double shiftY = (previousOriginY - gridOriginY) * GRID_SIZE;
+            double newScrollableWidth = Math.max(0, width - viewportWidth);
+            double newScrollableHeight = Math.max(0, height - viewportHeight);
+            double newOffsetX = clamp(oldOffsetX + shiftX, 0, newScrollableWidth);
+            double newOffsetY = clamp(oldOffsetY + shiftY, 0, newScrollableHeight);
+            double newH = newScrollableWidth == 0 ? 0 : newOffsetX / newScrollableWidth;
+            double newV = newScrollableHeight == 0 ? 0 : newOffsetY / newScrollableHeight;
             Platform.runLater(() -> {
-                mapScrollPane.setHvalue(0.5);
-                mapScrollPane.setVvalue(0.5);
+                mapScrollPane.setHvalue(newH);
+                mapScrollPane.setVvalue(newV);
             });
         }
+    }
+
+    private double clamp(double value, double min, double max) {
+        return Math.max(min, Math.min(max, value));
     }
 
     /**
@@ -650,6 +866,22 @@ public class FXApp extends Application {
         road.setStrokeWidth(1.4);
         road.setUserData(ROAD_NODE);
         mapPane.getChildren().add(road);
+    }
+
+    private void normalizeLayering() {
+        List<Node> snapshot = new ArrayList<>(mapPane.getChildren());
+        for (Node node : snapshot) {
+            Object userData = node.getUserData();
+            if (GRID_NODE.equals(userData)) {
+                node.toBack();
+            } else if (!ROAD_NODE.equals(userData)) {
+                node.toFront();
+            }
+        }
+    }
+
+    private String roadKey(int x, int y) {
+        return x + "," + y;
     }
 
     /**

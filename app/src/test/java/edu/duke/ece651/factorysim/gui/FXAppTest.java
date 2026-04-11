@@ -168,10 +168,10 @@ class FXAppTest {
         m.invoke(app);
 
         Map<String, Rectangle> nodes = (Map<String, Rectangle>) get(app, "buildingNodes");
-        assertEquals(50.0, nodes.get("Origin").getX());
-        assertEquals(50.0, nodes.get("Origin").getY());
-        assertEquals(150.0, nodes.get("Placed").getX());
-        assertEquals(200.0, nodes.get("Placed").getY());
+        assertEquals(62.0, nodes.get("Origin").getX());
+        assertEquals(62.0, nodes.get("Origin").getY());
+        assertEquals(162.0, nodes.get("Placed").getX());
+        assertEquals(212.0, nodes.get("Placed").getY());
 
         boolean hasOriginCoords = mapPane.getChildren().stream()
                 .filter(Label.class::isInstance)
@@ -340,25 +340,46 @@ class FXAppTest {
     }
 
     @Test
-    void testRedrawConnectionsCreatesRoadTiles() throws Exception {
+    void testRedrawConnectionsRepositionsBuildingsWhenOriginChanges() throws Exception {
         FXApp app = new FXApp();
         Pane mapPane = new Pane();
         set(app, "mapPane", mapPane);
         set(app, "buildingNodes", new HashMap<>());
-        set(app, "connections", new ArrayList<>());
+        set(app, "connections", new ArrayList<String[]>());
+        set(app, "gridOriginX", 0);
+        set(app, "gridOriginY", 1);
 
-        Rectangle a = new Rectangle(50, 50, 40, 40);
-        Rectangle b = new Rectangle(150, 150, 40, 40);
-        ((Map<String, Rectangle>) get(app, "buildingNodes")).put("A", a);
-        ((Map<String, Rectangle>) get(app, "buildingNodes")).put("B", b);
+        ShiftedMineBuilding building = new ShiftedMineBuilding("A");
+        BackendRoadController controller =
+                new BackendRoadController(List.of(building), List.of(new Road(0, 0)));
+        set(app, "controller", controller);
 
-        Method addConnection = FXApp.class.getDeclaredMethod("addConnection", String.class, String.class);
-        addConnection.setAccessible(true);
-        addConnection.invoke(app, "A", "B");
+        Method drawBuildings = FXApp.class.getDeclaredMethod("drawBuildings");
+        drawBuildings.setAccessible(true);
+        drawBuildings.invoke(app);
+        Rectangle before = ((Map<String, Rectangle>) get(app, "buildingNodes")).get("A");
+        assertEquals(62.0, before.getY());
 
         Method redrawConnections = FXApp.class.getDeclaredMethod("redrawConnections");
         redrawConnections.setAccessible(true);
         redrawConnections.invoke(app);
+
+        Rectangle after = ((Map<String, Rectangle>) get(app, "buildingNodes")).get("A");
+        assertEquals(112.0, after.getY());
+    }
+
+    @Test
+    void testRedrawConnectionsCreatesRoadTiles() throws Exception {
+        FXApp app = new FXApp();
+        Pane mapPane = new Pane();
+        set(app, "mapPane", mapPane);
+
+        Method drawRoadConnection = FXApp.class.getDeclaredMethod(
+                "drawRoadConnection", Rectangle.class, Rectangle.class);
+        drawRoadConnection.setAccessible(true);
+        drawRoadConnection.invoke(app,
+                new Rectangle(37, 37, 26, 26),
+                new Rectangle(137, 137, 26, 26));
 
         long roadTiles = mapPane.getChildren().stream()
                 .filter(node -> node instanceof Rectangle)
@@ -374,6 +395,46 @@ class FXAppTest {
     }
 
     @Test
+    void testRedrawConnectionsDrawsBuildingRoadConnectorFromBackendRoads() throws Exception {
+        FXApp app = new FXApp();
+        Pane mapPane = new Pane();
+        set(app, "mapPane", mapPane);
+        set(app, "buildingNodes", new HashMap<>());
+        set(app, "connections", new ArrayList<String[]>());
+
+        MineBuilding source = new MineBuilding("A");
+        FactoryBuilding target = new HorizontalTargetFactoryBuilding("B");
+        target.addSource(source);
+
+        Rectangle srcRect = new Rectangle(37, 37, 26, 26);
+        Rectangle dstRect = new Rectangle(137, 37, 26, 26);
+        ((Map<String, Rectangle>) get(app, "buildingNodes")).put("A", srcRect);
+        ((Map<String, Rectangle>) get(app, "buildingNodes")).put("B", dstRect);
+
+        Road road = new Road(1, 0);
+        road.addExit(2, 0);
+        BackendRoadController controller =
+                new BackendRoadController(List.of(source, target), List.of(road), 1);
+        set(app, "controller", controller);
+
+        Method redrawConnections = FXApp.class.getDeclaredMethod("redrawConnections");
+        redrawConnections.setAccessible(true);
+        redrawConnections.invoke(app);
+
+        long roadLinks = mapPane.getChildren().stream()
+                .filter(node -> node instanceof Line)
+                .filter(node -> "road".equals(node.getUserData()))
+                .count();
+        long arrows = mapPane.getChildren().stream()
+                .filter(node -> node instanceof Polygon)
+                .filter(node -> "road".equals(node.getUserData()))
+                .count();
+
+        assertEquals(4, roadLinks);
+        assertEquals(2, arrows);
+    }
+
+    @Test
     void testRedrawConnectionsUsesBackendRoadsWhenAvailable() throws Exception {
         FXApp app = new FXApp();
         Pane mapPane = new Pane();
@@ -382,9 +443,10 @@ class FXAppTest {
         set(app, "connections", new ArrayList<String[]>());
 
         Road road = new Road(1, 1);
+        Road nextRoad = new Road(2, 1);
         road.addExit(2, 1);
         BackendRoadController controller =
-                new BackendRoadController(List.of(new MineBuilding("A")), List.of(road));
+                new BackendRoadController(List.of(new MineBuilding("A")), List.of(road, nextRoad));
         set(app, "controller", controller);
 
         Method redrawConnections = FXApp.class.getDeclaredMethod("redrawConnections");
@@ -400,8 +462,42 @@ class FXAppTest {
                 .filter(node -> "road".equals(node.getUserData()))
                 .count();
 
-        assertEquals(1, roadTiles);
+        assertEquals(2, roadTiles);
         assertEquals(1, arrows);
+    }
+
+    @Test
+    void testRedrawConnectionsSkipsRoadThatOnlyTouchesBuilding() throws Exception {
+        FXApp app = new FXApp();
+        Pane mapPane = new Pane();
+        set(app, "mapPane", mapPane);
+        set(app, "buildingNodes", new HashMap<>());
+        set(app, "connections", new ArrayList<String[]>());
+
+        MineBuilding source = new MineBuilding("A");
+        Rectangle srcRect = new Rectangle(37, 37, 26, 26);
+        ((Map<String, Rectangle>) get(app, "buildingNodes")).put("A", srcRect);
+
+        Road road = new Road(1, 0);
+        BackendRoadController controller =
+                new BackendRoadController(List.of(source), List.of(road), 0);
+        set(app, "controller", controller);
+
+        Method redrawConnections = FXApp.class.getDeclaredMethod("redrawConnections");
+        redrawConnections.setAccessible(true);
+        redrawConnections.invoke(app);
+
+        long roadLinks = mapPane.getChildren().stream()
+                .filter(node -> node instanceof Line)
+                .filter(node -> "road".equals(node.getUserData()))
+                .count();
+        long arrows = mapPane.getChildren().stream()
+                .filter(node -> node instanceof Polygon)
+                .filter(node -> "road".equals(node.getUserData()))
+                .count();
+
+        assertEquals(0, roadLinks);
+        assertEquals(0, arrows);
     }
 
     @Test
@@ -420,8 +516,8 @@ class FXAppTest {
                 new RecordingController(List.of(source, target), 0);
         set(app, "controller", controller);
 
-        Rectangle a = new Rectangle(50, 50, 40, 40);
-        Rectangle b = new Rectangle(100, 50, 40, 40);
+        Rectangle a = new Rectangle(37, 37, 26, 26);
+        Rectangle b = new Rectangle(87, 37, 26, 26);
         ((Map<String, Rectangle>) get(app, "buildingNodes")).put("A", a);
         ((Map<String, Rectangle>) get(app, "buildingNodes")).put("B", b);
 
@@ -474,15 +570,15 @@ class FXAppTest {
 
         double[] horizontal = (double[]) connectionEndpoint.invoke(
                 app,
-                new Rectangle(50, 50, 40, 40),
-                new Rectangle(150, 50, 40, 40));
+                new Rectangle(37, 37, 26, 26),
+                new Rectangle(137, 37, 26, 26));
         double[] vertical = (double[]) connectionEndpoint.invoke(
                 app,
-                new Rectangle(50, 50, 40, 40),
-                new Rectangle(50, 150, 40, 40));
+                new Rectangle(37, 37, 26, 26),
+                new Rectangle(37, 137, 26, 26));
 
-        assertArrayEquals(new double[] { 90.0, 70.0 }, horizontal);
-        assertArrayEquals(new double[] { 70.0, 90.0 }, vertical);
+        assertArrayEquals(new double[] { 63.0, 50.0 }, horizontal);
+        assertArrayEquals(new double[] { 50.0, 63.0 }, vertical);
     }
 
     @Test
@@ -528,13 +624,13 @@ class FXAppTest {
         @SuppressWarnings("unchecked")
         List<double[]> horizontal = (List<double[]>) buildRoadWaypoints.invoke(
                 app,
-                new Rectangle(50, 50, 40, 40),
-                new Rectangle(150, 50, 40, 40));
+                new Rectangle(37, 37, 26, 26),
+                new Rectangle(137, 37, 26, 26));
         @SuppressWarnings("unchecked")
         List<double[]> vertical = (List<double[]>) buildRoadWaypoints.invoke(
                 app,
-                new Rectangle(50, 50, 40, 40),
-                new Rectangle(50, 150, 40, 40));
+                new Rectangle(37, 37, 26, 26),
+                new Rectangle(37, 137, 26, 26));
 
         assertEquals(2, horizontal.size());
         assertEquals(2, vertical.size());
@@ -713,7 +809,7 @@ class FXAppTest {
         set(app, "dstBox", new ComboBox<String>());
         set(app, "statusLabel", new Label());
 
-        Rectangle rect = new Rectangle(10, 10, 40, 40);
+        Rectangle rect = new Rectangle(10, 10, 26, 26);
         Field selectedSrcField = findField(FXApp.class, "selectedSrc");
         selectedSrcField.setAccessible(true);
         selectedSrcField.set(app, new MineBuilding("A"));
@@ -737,7 +833,7 @@ class FXAppTest {
         previous.setStroke(Color.BLUE);
         set(app, "selectedRect", previous);
 
-        Rectangle current = new Rectangle(10, 10, 40, 40);
+        Rectangle current = new Rectangle(10, 10, 26, 26);
         MineBuilding building = new MineBuilding("MineA");
 
         Method handleClick = FXApp.class.getDeclaredMethod("handleClick", Building.class, Rectangle.class);
@@ -765,8 +861,8 @@ class FXAppTest {
         set(app, "statusLabel", new Label());
         set(app, "transportLabel", new Label());
 
-        Rectangle srcRect = new Rectangle(50, 50, 40, 40);
-        Rectangle dstRect = new Rectangle(150, 50, 40, 40);
+        Rectangle srcRect = new Rectangle(37, 37, 26, 26);
+        Rectangle dstRect = new Rectangle(137, 37, 26, 26);
         ((Map<String, Rectangle>) get(app, "buildingNodes")).put("A", srcRect);
         ((Map<String, Rectangle>) get(app, "buildingNodes")).put("B", dstRect);
         set(app, "selectedSrc", new MineBuilding("A"));
@@ -803,8 +899,8 @@ class FXAppTest {
         set(app, "statusLabel", new Label());
         set(app, "transportLabel", new Label());
 
-        Rectangle srcRect = new Rectangle(50, 50, 40, 40);
-        Rectangle dstRect = new Rectangle(150, 50, 40, 40);
+        Rectangle srcRect = new Rectangle(37, 37, 26, 26);
+        Rectangle dstRect = new Rectangle(137, 37, 26, 26);
         ((Map<String, Rectangle>) get(app, "buildingNodes")).put("A", srcRect);
         ((Map<String, Rectangle>) get(app, "buildingNodes")).put("B", dstRect);
         set(app, "selectedSrc", new MineBuilding("A"));
