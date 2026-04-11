@@ -10,4 +10,4 @@ cd "$PROJECT_DIR"
 ./gradlew cloverGenerateReport
 ./scripts/coverage_summary.sh
 mkdir -p /coverage-out
-cp -r app/build/reports/clover/html/* /coverage-out/
+cp -r app/build/reports/clover/html/* /coverage/
