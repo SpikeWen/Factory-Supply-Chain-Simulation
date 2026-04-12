@@ -1,5 +1,9 @@
 .git
 .gradle
+build
 coverage
 public
 app/build
+app/bin
+.codex
+*.pdf

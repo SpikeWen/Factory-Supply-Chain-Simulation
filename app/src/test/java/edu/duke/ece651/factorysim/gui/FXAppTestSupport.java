@@ -67,6 +67,38 @@ class CoordFactoryBuilding extends FactoryBuilding {
     }
 }
 
+class HorizontalTargetFactoryBuilding extends FactoryBuilding {
+    public HorizontalTargetFactoryBuilding(String name) {
+        super(name);
+    }
+
+    @Override
+    public int getX() {
+        return 2;
+    }
+
+    @Override
+    public int getY() {
+        return 0;
+    }
+}
+
+class ShiftedMineBuilding extends MineBuilding {
+    public ShiftedMineBuilding(String name) {
+        super(name);
+    }
+
+    @Override
+    public int getX() {
+        return 0;
+    }
+
+    @Override
+    public int getY() {
+        return 1;
+    }
+}
+
 class DummySimulation implements Simulation {
     int stepCount = 0;
     int connectCount = 0;
@@ -192,11 +224,17 @@ class TestController extends SimulationController {
 class BackendRoadController extends SimulationController {
     private final List<Building> buildings;
     private final List<Road> roads;
+    private final int latency;
 
     public BackendRoadController(List<Building> buildings, List<Road> roads) {
+        this(buildings, roads, 0);
+    }
+
+    public BackendRoadController(List<Building> buildings, List<Road> roads, int latency) {
         super(new DummySimulation());
         this.buildings = buildings;
         this.roads = roads;
+        this.latency = latency;
     }
 
     @Override
@@ -207,6 +245,11 @@ class BackendRoadController extends SimulationController {
     @Override
     public List<Road> getRoads() {
         return roads;
+    }
+
+    @Override
+    public int getTransitLatencyBetween(String src, String dst) {
+        return latency;
     }
 }
 
