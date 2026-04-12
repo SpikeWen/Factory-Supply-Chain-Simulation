@@ -15,7 +15,7 @@ build:
     - ece651
   stage: build
   script:
-    - docker build --build-arg LOCAL_USER_ID=$(id -u) --build-arg LOCAL_USER_NAME=$(whoami) --tag citest .
+    - docker build --build-arg LOCAL_USER_ID=$(id -u) --build-arg LOCAL_GROUP_ID=$(id -g) --tag citest .
 
 test:
   tags:
