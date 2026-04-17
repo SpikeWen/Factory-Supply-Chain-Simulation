@@ -10,6 +10,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -231,6 +232,27 @@ class StorageTest {
         storage.tryStartWork(0, 2, out);
 
         assertEquals(1, storage.getOrderQueue().size());
+    }
+
+    @Test
+    void testUnderConstructionStorageSkipsNormalStorageBehavior() {
+        int[] counter = { 0 };
+        storage.markUnderConstruction(Map.of("wood", 1));
+
+        assertFalse(storage.canProduce("bolt"));
+        assertThrows(IllegalArgumentException.class,
+                () -> storage.processRequest("bolt", requester, counter, 0, 0, out));
+
+        storage.receiveItem("gear", 1, 0);
+        assertTrue(storage.hasItems(Map.of("gear", 1)));
+
+        storage.onCycleStart(1);
+        assertEquals(0, storage.getStockCount());
+
+        assertTrue(storage.tickCompletedOrders().isEmpty());
+        storage.performCycleMaintenance(counter, 4, 0, out);
+        assertEquals(0, storage.getOutstandingSourceRequests());
+        assertEquals(0, boltMine.getQueueSize());
     }
 
     @Test

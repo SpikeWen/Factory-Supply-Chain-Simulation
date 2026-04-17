@@ -3,6 +3,8 @@ package edu.duke.ece651.factorysim.simulation;
 import edu.duke.ece651.factorysim.model.FactoryType;
 import edu.duke.ece651.factorysim.model.Recipe;
 import edu.duke.ece651.factorysim.model.Building;
+import edu.duke.ece651.factorysim.model.BuildableBuildingType;
+import edu.duke.ece651.factorysim.model.CostItem;
 import edu.duke.ece651.factorysim.model.Order;
 import edu.duke.ece651.factorysim.model.Mine;
 import edu.duke.ece651.factorysim.model.Factory;
@@ -360,5 +362,124 @@ class ProductionSimulationTest {
         sim.connect("M", "Ha");
         assertTrue(sim.getLastConnectMessage().contains("[connect] M -> Ha"));
         assertTrue(sim.wasLastConnectSuccessful());
+    }
+
+    @Test
+    void testConnectWithRoadCostWaitsForMaterialsBeforeActivating() {
+        ironMine.setLocation(0, 0);
+        Factory target = new Factory("Ha2",
+                new FactoryType("HType", List.of("handle")),
+                List.of(), registry);
+        target.setLocation(0, 3);
+        ProductionSimulation roadSim = new ProductionSimulation(
+                List.of(ironMine, target), registry, List.of(),
+                List.of(new CostItem("iron", 1)), out);
+
+        roadSim.connect("M", "Ha2");
+
+        assertTrue(roadSim.wasLastConnectSuccessful());
+        assertTrue(roadSim.getLastConnectMessage().contains("under construction"));
+        assertTrue(target.getSources().isEmpty());
+        assertTrue(roadSim.getRoads().isEmpty());
+
+        roadSim.step(3);
+
+        assertTrue(target.getSources().contains(ironMine));
+        assertEquals(2, roadSim.getRoads().size());
+        assertTrue(outBuf.toString().contains("[connect complete] M -> Ha2"));
+    }
+
+    @Test
+    void testConnectWithRoadCostRejectsUnavailableResources() {
+        ironMine.setLocation(0, 0);
+        Factory target = new Factory("Ha2",
+                new FactoryType("HType", List.of("handle")),
+                List.of(), registry);
+        target.setLocation(0, 3);
+        ProductionSimulation roadSim = new ProductionSimulation(
+                List.of(ironMine, target), registry, List.of(),
+                List.of(new CostItem("wood", 1)), out);
+
+        roadSim.connect("M", "Ha2");
+
+        assertFalse(roadSim.wasLastConnectSuccessful());
+        assertTrue(roadSim.getLastConnectMessage().contains("not currently obtainable"));
+        assertTrue(target.getSources().isEmpty());
+        assertTrue(roadSim.getRoads().isEmpty());
+    }
+
+    @Test
+    void testBuildBuildingImmediateAddsNewBuilding() {
+        BuildableBuildingType mineType = new BuildableBuildingType(
+                "IronMineType", "mine", List.of(), "iron",
+                null, null, null, List.of());
+        ProductionSimulation buildSim = new ProductionSimulation(
+                List.of(ironMine), registry, List.of(mineType), List.of(), out);
+
+        buildSim.buildBuilding("M2", "IronMineType", 5, 5);
+
+        assertTrue(buildSim.wasLastBuildSuccessful());
+        assertEquals("M2", buildSim.getBuildings().get(1).getName());
+        assertEquals(5, buildSim.getBuildings().get(1).getX());
+        assertTrue(outBuf.toString().contains("[build] M2 built as IronMineType"));
+    }
+
+    @Test
+    void testBuildBuildingWithCostCompletesAfterMaterialsArrive() {
+        BuildableBuildingType factoryType = new BuildableBuildingType(
+                "HandleFactoryType", "factory", List.of("handle"),
+                null, null, null, null, List.of(new CostItem("iron", 1)));
+        ProductionSimulation buildSim = new ProductionSimulation(
+                List.of(ironMine), registry, List.of(factoryType), List.of(), out);
+
+        buildSim.buildBuilding("Ha2", "HandleFactoryType", 5, 5);
+
+        Building built = buildSim.getBuildings().get(1);
+        assertTrue(buildSim.wasLastBuildSuccessful());
+        assertTrue(built.isUnderConstruction());
+
+        buildSim.step(2);
+
+        assertFalse(built.isUnderConstruction());
+        assertTrue(outBuf.toString().contains("[build complete] Ha2 completed"));
+    }
+
+    @Test
+    void testBuildStorageBuildingImmediateAddsStorage() {
+        BuildableBuildingType storageType = new BuildableBuildingType(
+                "HandleStorageType", "storage", List.of(),
+                null, "handle", 3, 2.0, List.of());
+        ProductionSimulation buildSim = new ProductionSimulation(
+                List.of(ironMine), registry, List.of(storageType), List.of(), out);
+
+        buildSim.buildBuilding("S2", "HandleStorageType", 6, 7);
+
+        assertTrue(buildSim.wasLastBuildSuccessful());
+        assertTrue(buildSim.getBuildings().get(1) instanceof Storage);
+        Storage built = (Storage) buildSim.getBuildings().get(1);
+        assertEquals("handle", built.getStoredItem());
+        assertEquals(3, built.getCapacity());
+        assertEquals(2.0, built.getPriority());
+    }
+
+    @Test
+    void testBuildBuildingRejectsDuplicateLocationAndUnknownType() {
+        BuildableBuildingType mineType = new BuildableBuildingType(
+                "IronMineType", "mine", List.of(), "iron",
+                null, null, null, List.of());
+        ProductionSimulation buildSim = new ProductionSimulation(
+                List.of(ironMine), registry, List.of(mineType), List.of(), out);
+
+        buildSim.buildBuilding("Bad", "MissingType", 5, 5);
+        assertFalse(buildSim.wasLastBuildSuccessful());
+        assertTrue(buildSim.getLastBuildMessage().contains("not found"));
+
+        buildSim.buildBuilding("Bad", "IronMineType", 0, 0);
+        assertFalse(buildSim.wasLastBuildSuccessful());
+        assertTrue(buildSim.getLastBuildMessage().contains("already occupied"));
+
+        buildSim.buildBuilding("M", "IronMineType", 5, 5);
+        assertFalse(buildSim.wasLastBuildSuccessful());
+        assertTrue(buildSim.getLastBuildMessage().contains("already exists"));
     }
 }

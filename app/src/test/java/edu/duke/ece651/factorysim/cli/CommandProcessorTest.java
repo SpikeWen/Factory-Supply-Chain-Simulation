@@ -7,12 +7,15 @@ import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Scanner;
 
 import org.junit.jupiter.api.Test;
 
 import edu.duke.ece651.factorysim.simulation.ProductionSimulation;
 import edu.duke.ece651.factorysim.simulation.Simulation;
+import edu.duke.ece651.factorysim.model.BuildableBuildingType;
+import edu.duke.ece651.factorysim.model.Recipe;
 
 class FakeSimulation implements Simulation {
 
@@ -243,4 +246,36 @@ public void testConnectInvalid() {
 
   assertTrue(out.toString().contains("Invalid connect command"));
 }
+
+  @Test
+  public void testBuildValidWithProductionSimulation() {
+    HashMap<String, Recipe> recipes = new HashMap<>();
+    recipes.put("iron", new Recipe("iron", new HashMap<>(), 1));
+    ProductionSimulation sim = new ProductionSimulation(
+        new ArrayList<>(),
+        recipes,
+        List.of(new BuildableBuildingType(
+            "IronMine", "mine", List.of(), "iron", null, null, null, List.of())),
+        List.of(),
+        System.out);
+
+    CommandProcessor cp = new CommandProcessor(sim);
+    cp.execute("build 'M' as 'IronMine' at 3 4");
+
+    assertEquals(1, sim.getBuildings().size());
+    assertEquals("M", sim.getBuildings().get(0).getName());
+  }
+
+  @Test
+  public void testBuildInvalid() {
+    FakeSimulation sim = new FakeSimulation();
+    CommandProcessor cp = new CommandProcessor(sim);
+
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    System.setOut(new PrintStream(out));
+
+    cp.execute("build M as Type");
+
+    assertTrue(out.toString().contains("Invalid build command"));
+  }
 }

@@ -107,7 +107,7 @@ public class Storage extends Building {
      */
     @Override
     public boolean canProduce(String itemName) {
-        return storedItem.equals(itemName);
+        return !isUnderConstruction() && storedItem.equals(itemName);
     }
 
     /**
@@ -189,6 +189,10 @@ public class Storage extends Building {
      */
     @Override
     public void receiveItem(String itemName, int count, int cycleNum) {
+        if (isUnderConstruction()) {
+            super.receiveItem(itemName, count);
+            return;
+        }
         if (!storedItem.equals(itemName)) {
             throw new IllegalArgumentException(
                     "Storage '" + name + "' cannot receive '" + itemName + "'");
@@ -213,6 +217,10 @@ public class Storage extends Building {
      */
     @Override
     public void onCycleStart(int cycleNum) {
+        if (isUnderConstruction()) {
+            this.currentCycle = cycleNum;
+            return;
+        }
         this.currentCycle = cycleNum;
         Integer newlyAvailable = arrivalsByCycle.remove(cycleNum);
         if (newlyAvailable != null) {
@@ -229,6 +237,9 @@ public class Storage extends Building {
      */
     @Override
     public List<Order> tickCompletedOrders() {
+        if (isUnderConstruction()) {
+            return Collections.emptyList();
+        }
         List<Order> shipments = shipmentsByCycle.remove(currentCycle);
         if (shipments == null || shipments.isEmpty()) {
             return Collections.emptyList();
@@ -261,6 +272,9 @@ public class Storage extends Building {
     @Override
     public void performCycleMaintenance(int[] counter, int cycleNum,
             int verbosity, PrintStream out) {
+        if (isUnderConstruction()) {
+            return;
+        }
         if (sources.isEmpty()) {
             return;
         }

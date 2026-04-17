@@ -5,6 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import edu.duke.ece651.factorysim.model.BuildingDefinition;
+import edu.duke.ece651.factorysim.model.BuildableBuildingType;
+import edu.duke.ece651.factorysim.model.CostItem;
 import edu.duke.ece651.factorysim.model.FactoryType;
 import edu.duke.ece651.factorysim.model.ProductionDefinition;
 import edu.duke.ece651.factorysim.model.Recipe;
@@ -588,6 +590,105 @@ class InputValidatorTest {
                 List.of(gadgetFactory, storage, boltMine));
 
         assertDoesNotThrow(() -> validator.validate(definition));
+    }
+
+    @Test
+    void test_validate_validBuildableTypesAndRoadCost() {
+        ProductionDefinition definition = new ProductionDefinition(
+                List.of(new Recipe("gear", makeIngredients("iron", 1), 2),
+                        new Recipe("iron", new HashMap<>(), 1),
+                        new Recipe("wood", new HashMap<>(), 1)),
+                List.of(new FactoryType("gearType", List.of("gear"))),
+                List.of(new BuildableBuildingType("newGearFactory", BuildableBuildingType.FACTORY,
+                                List.of("gear"), null, null, null, null,
+                                List.of(new CostItem("wood", 1))),
+                        new BuildableBuildingType("newIronMine", BuildableBuildingType.MINE,
+                                List.of(), "iron", null, null, null, List.of()),
+                        new BuildableBuildingType("newGearStorage", BuildableBuildingType.STORAGE,
+                                List.of(), null, "gear", 5, 1.0, List.of())),
+                List.of(new BuildingDefinition("I", null, "iron", List.of())),
+                List.of(new CostItem("wood", 1)));
+
+        assertDoesNotThrow(() -> validator.validate(definition));
+    }
+
+    @Test
+    void test_validate_duplicateBuildableTypeName() {
+        Recipe wood = new Recipe("wood", new HashMap<>(), 1);
+        ProductionDefinition definition = new ProductionDefinition(
+                List.of(wood), List.of(),
+                List.of(new BuildableBuildingType("B", BuildableBuildingType.MINE,
+                                List.of(), "wood", null, null, null, List.of()),
+                        new BuildableBuildingType("B", BuildableBuildingType.MINE,
+                                List.of(), "wood", null, null, null, List.of())),
+                List.of(),
+                List.of());
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> validator.validate(definition));
+        assertEquals("Duplicate buildable building type name: B", exception.getMessage());
+    }
+
+    @Test
+    void test_validate_invalidBuildableFactoryAndMineDefinitions() {
+        Recipe wood = new Recipe("wood", new HashMap<>(), 1);
+        ProductionDefinition emptyFactory = new ProductionDefinition(
+                List.of(wood), List.of(),
+                List.of(new BuildableBuildingType("F", BuildableBuildingType.FACTORY,
+                        List.of(), null, null, null, null, List.of())),
+                List.of(),
+                List.of());
+        IllegalArgumentException factoryException = assertThrows(IllegalArgumentException.class,
+                () -> validator.validate(emptyFactory));
+        assertEquals("Buildable factory type 'F' must list at least one recipe",
+                factoryException.getMessage());
+
+        ProductionDefinition badMine = new ProductionDefinition(
+                List.of(new Recipe("gear", makeIngredients("wood", 1), 1), wood),
+                List.of(),
+                List.of(new BuildableBuildingType("M", BuildableBuildingType.MINE,
+                        List.of(), "gear", null, null, null, List.of())),
+                List.of(),
+                List.of());
+        IllegalArgumentException mineException = assertThrows(IllegalArgumentException.class,
+                () -> validator.validate(badMine));
+        assertEquals("Buildable mine type 'M' must reference a raw-resource recipe",
+                mineException.getMessage());
+    }
+
+    @Test
+    void test_validate_invalidBuildableStorageAndCosts() {
+        Recipe wood = new Recipe("wood", new HashMap<>(), 1);
+        ProductionDefinition badStorage = new ProductionDefinition(
+                List.of(wood), List.of(),
+                List.of(new BuildableBuildingType("S", BuildableBuildingType.STORAGE,
+                        List.of(), null, "wood", 0, 1.0, List.of())),
+                List.of(),
+                List.of());
+        IllegalArgumentException storageException = assertThrows(IllegalArgumentException.class,
+                () -> validator.validate(badStorage));
+        assertEquals("Buildable storage type 'S' must have capacity > 0",
+                storageException.getMessage());
+
+        ProductionDefinition badBuildCost = new ProductionDefinition(
+                List.of(wood), List.of(),
+                List.of(new BuildableBuildingType("M", BuildableBuildingType.MINE,
+                        List.of(), "wood", null, null, null,
+                        List.of(new CostItem("wood", 0)))),
+                List.of(),
+                List.of());
+        IllegalArgumentException buildCostException = assertThrows(IllegalArgumentException.class,
+                () -> validator.validate(badBuildCost));
+        assertEquals("Resource count in cost for buildable type 'M' must be at least 1",
+                buildCostException.getMessage());
+
+        ProductionDefinition badRoadCost = new ProductionDefinition(
+                List.of(wood), List.of(), List.of(), List.of(),
+                List.of(new CostItem("stone", 1)));
+        IllegalArgumentException roadCostException = assertThrows(IllegalArgumentException.class,
+                () -> validator.validate(badRoadCost));
+        assertEquals("Unknown resource 'stone' in road cost",
+                roadCostException.getMessage());
     }
 
     private ProductionDefinition makeValidDefinition() {

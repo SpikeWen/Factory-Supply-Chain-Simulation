@@ -41,7 +41,7 @@ public class Mine extends Building {
      */
     @Override
     public boolean canProduce(String itemName) {
-        return recipe.getOutput().equals(itemName);
+        return !isUnderConstruction() && recipe.getOutput().equals(itemName);
     }
 
     /**
@@ -51,7 +51,7 @@ public class Mine extends Building {
      */
     @Override
     public Recipe getRecipeFor(String itemName) {
-        return recipe.getOutput().equals(itemName) ? recipe : null;
+        return canProduce(itemName) ? recipe : null;
     }
 
     /**

@@ -3,6 +3,8 @@ package edu.duke.ece651.factorysim.io;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import edu.duke.ece651.factorysim.model.BuildingDefinition;
+import edu.duke.ece651.factorysim.model.BuildableBuildingType;
+import edu.duke.ece651.factorysim.model.CostItem;
 import edu.duke.ece651.factorysim.model.FactoryType;
 import edu.duke.ece651.factorysim.model.ProductionDefinition;
 import edu.duke.ece651.factorysim.model.Recipe;
@@ -73,10 +75,13 @@ public class JsonConfigLoader {
     private ProductionDefinition toProductionDefinition(RawProductionDefinition rawDefinition) {
         requireNotNull(rawDefinition, "input");
         List<BuildingDefinition> buildings = legacyBuildingPlacer.apply(toBuildings(rawDefinition.buildings));
+        List<CostItem> roadCost = toCostItems(rawDefinition.roadCost);
         return new ProductionDefinition(
                 toRecipes(rawDefinition.recipes),
                 toFactoryTypes(rawDefinition.types),
-                buildings);
+                toBuildableBuildingTypes(rawDefinition.types),
+                buildings,
+                roadCost);
     }
 
     /**
@@ -113,10 +118,65 @@ public class JsonConfigLoader {
         for (RawFactoryType rawFactoryType : rawFactoryTypes) {
             requireNotNull(rawFactoryType, "type");
             requireNotNull(rawFactoryType.name, "types.name");
-            requireNotNull(rawFactoryType.recipes, "types.recipes");
-            factoryTypes.add(new FactoryType(rawFactoryType.name, new ArrayList<>(rawFactoryType.recipes)));
+            String kind = rawFactoryType.type == null
+                    ? BuildableBuildingType.FACTORY
+                    : rawFactoryType.type;
+            if (!BuildableBuildingType.FACTORY.equals(kind)) {
+                continue;
+            }
+            List<String> recipes = rawFactoryType.recipes;
+            if (recipes == null && rawFactoryType.info != null) {
+                recipes = rawFactoryType.info.recipes;
+            }
+            requireNotNull(recipes, "types.recipes");
+            factoryTypes.add(new FactoryType(rawFactoryType.name, new ArrayList<>(recipes)));
         }
         return factoryTypes;
+    }
+
+    /**
+     * Converts raw type entries into runtime-buildable building type metadata.
+     *
+     * @param rawFactoryTypes is the raw type list from Jackson
+     * @return buildable building type definitions
+     */
+    private List<BuildableBuildingType> toBuildableBuildingTypes(List<RawFactoryType> rawFactoryTypes) {
+        requireNotNull(rawFactoryTypes, "types");
+        List<BuildableBuildingType> buildableTypes = new ArrayList<>();
+        for (RawFactoryType rawType : rawFactoryTypes) {
+            requireNotNull(rawType, "type");
+            requireNotNull(rawType.name, "types.name");
+            String kind = rawType.type == null ? BuildableBuildingType.FACTORY : rawType.type;
+            RawTypeInfo info = rawType.info == null ? new RawTypeInfo() : rawType.info;
+            List<String> recipes = rawType.recipes != null ? rawType.recipes : info.recipes;
+            if (recipes == null) {
+                recipes = new ArrayList<>();
+            }
+            buildableTypes.add(new BuildableBuildingType(
+                    rawType.name,
+                    kind,
+                    new ArrayList<>(recipes),
+                    info.mine,
+                    info.stores,
+                    info.capacity,
+                    info.priority,
+                    toCostItems(rawType.cost)));
+        }
+        return buildableTypes;
+    }
+
+    private List<CostItem> toCostItems(List<RawCostItem> rawCostItems) {
+        List<CostItem> costItems = new ArrayList<>();
+        if (rawCostItems == null) {
+            return costItems;
+        }
+        for (RawCostItem rawCostItem : rawCostItems) {
+            requireNotNull(rawCostItem, "cost item");
+            requireNotNull(rawCostItem.item, "cost.item");
+            requireNotNull(rawCostItem.count, "cost.count");
+            costItems.add(new CostItem(rawCostItem.item, rawCostItem.count));
+        }
+        return costItems;
     }
 
     /**
@@ -164,6 +224,7 @@ public class JsonConfigLoader {
         public List<RawRecipe> recipes;
         public List<RawFactoryType> types;
         public List<RawBuildingDefinition> buildings;
+        public List<RawCostItem> roadCost;
     }
 
     private static class RawRecipe {
@@ -174,7 +235,23 @@ public class JsonConfigLoader {
 
     private static class RawFactoryType {
         public String name;
+        public String type;
         public List<String> recipes;
+        public RawTypeInfo info;
+        public List<RawCostItem> cost;
+    }
+
+    private static class RawTypeInfo {
+        public List<String> recipes;
+        public String mine;
+        public String stores;
+        public Integer capacity;
+        public Double priority;
+    }
+
+    private static class RawCostItem {
+        public String item;
+        public Integer count;
     }
 
     private static class RawBuildingDefinition {
