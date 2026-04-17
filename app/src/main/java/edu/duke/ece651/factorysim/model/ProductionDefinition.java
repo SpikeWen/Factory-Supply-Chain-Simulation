@@ -12,7 +12,9 @@ import java.util.Objects;
 public final class ProductionDefinition {
     private final List<Recipe> recipes;
     private final List<FactoryType> factoryTypes;
+    private final List<BuildableBuildingType> buildableBuildingTypes;
     private final List<BuildingDefinition> buildings;
+    private final List<CostItem> roadCost;
 
     /**
      * Creates a production definition.
@@ -24,9 +26,28 @@ public final class ProductionDefinition {
     public ProductionDefinition(List<Recipe> recipes,
                                 List<FactoryType> factoryTypes,
                                 List<BuildingDefinition> buildings) {
+        this(recipes, factoryTypes, List.of(), buildings, List.of());
+    }
+
+    /**
+     * Creates a production definition with phase-3 build metadata.
+     *
+     * @param recipes is the recipe list from the input file
+     * @param factoryTypes is the factory types available to existing factories
+     * @param buildableBuildingTypes is the list of types users may build
+     * @param buildings is the building definition list from the input file
+     * @param roadCost is the cost of each new road segment
+     */
+    public ProductionDefinition(List<Recipe> recipes,
+                                List<FactoryType> factoryTypes,
+                                List<BuildableBuildingType> buildableBuildingTypes,
+                                List<BuildingDefinition> buildings,
+                                List<CostItem> roadCost) {
         this.recipes = recipes;
         this.factoryTypes = factoryTypes;
+        this.buildableBuildingTypes = buildableBuildingTypes;
         this.buildings = buildings;
+        this.roadCost = roadCost;
     }
 
     /**
@@ -45,6 +66,24 @@ public final class ProductionDefinition {
      */
     public List<FactoryType> getFactoryTypes() {
         return factoryTypes;
+    }
+
+    /**
+     * Gets the building types users may construct at runtime.
+     *
+     * @return the buildable building types
+     */
+    public List<BuildableBuildingType> getBuildableBuildingTypes() {
+        return buildableBuildingTypes;
+    }
+
+    /**
+     * Gets the resource cost for one new road segment.
+     *
+     * @return the road cost list
+     */
+    public List<CostItem> getRoadCost() {
+        return roadCost;
     }
 
   /**
@@ -151,12 +190,14 @@ public final class ProductionDefinition {
         ProductionDefinition other = (ProductionDefinition) obj;
         return Objects.equals(recipes, other.recipes)
                 && Objects.equals(factoryTypes, other.factoryTypes)
+                && Objects.equals(buildableBuildingTypes, other.buildableBuildingTypes)
+                && Objects.equals(roadCost, other.roadCost)
                 && Objects.equals(buildings, other.buildings);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(recipes, factoryTypes, buildings);
+        return Objects.hash(recipes, factoryTypes, buildableBuildingTypes, buildings, roadCost);
     }
 
     @Override
@@ -164,7 +205,9 @@ public final class ProductionDefinition {
         return "ProductionDefinition{"
                 + "recipes=" + recipes
                 + ", factoryTypes=" + factoryTypes
+                + ", buildableBuildingTypes=" + buildableBuildingTypes
                 + ", buildings=" + buildings
+                + ", roadCost=" + roadCost
                 + '}';
     }
 }

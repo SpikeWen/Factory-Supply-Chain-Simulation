@@ -49,6 +49,8 @@ public abstract class Building {
     protected Order currentWork;
     protected int x;
     protected int y;
+    private boolean underConstruction;
+    private final Map<String, Integer> constructionCost;
 
     /**
      * Returns the x coordinate of this building.
@@ -91,6 +93,8 @@ public abstract class Building {
         this.orderQueue = new LinkedList<>();
         this.storage = new HashMap<>();
         this.currentWork = null;
+        this.underConstruction = false;
+        this.constructionCost = new HashMap<>();
         setLocation(0, 0);
     }
 
@@ -144,6 +148,54 @@ public abstract class Building {
      */
     public void addSource(Building source) {
         sources.add(source);
+    }
+
+    public boolean isUnderConstruction() {
+        return underConstruction;
+    }
+
+    public void markUnderConstruction(Map<String, Integer> cost) {
+        constructionCost.clear();
+        constructionCost.putAll(cost);
+        underConstruction = !constructionCost.isEmpty();
+    }
+
+    public Map<String, Integer> getConstructionCost() {
+        return Collections.unmodifiableMap(constructionCost);
+    }
+
+    public boolean hasConstructionMaterials() {
+        return hasItems(constructionCost);
+    }
+
+    public boolean hasItems(Map<String, Integer> requiredItems) {
+        for (Map.Entry<String, Integer> entry : requiredItems.entrySet()) {
+            if (storage.getOrDefault(entry.getKey(), 0) < entry.getValue()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    public void consumeItems(Map<String, Integer> requiredItems) {
+        for (Map.Entry<String, Integer> entry : requiredItems.entrySet()) {
+            String item = entry.getKey();
+            int remaining = storage.getOrDefault(item, 0) - entry.getValue();
+            if (remaining <= 0) {
+                storage.remove(item);
+            } else {
+                storage.put(item, remaining);
+            }
+        }
+    }
+
+    public void completeConstruction() {
+        if (!underConstruction || !hasConstructionMaterials()) {
+            return;
+        }
+        consumeItems(constructionCost);
+        constructionCost.clear();
+        underConstruction = false;
     }
 
     /**
@@ -219,6 +271,9 @@ public abstract class Building {
      * if idle/in-progress.
      */
     public Order tickWork() {
+        if (underConstruction) {
+            return null;
+        }
         if (currentWork == null) {
             return null;
         }
@@ -258,6 +313,9 @@ public abstract class Building {
      * @param out       output stream for log messages
      */
     public void tryStartWork(int cycleNum, int verbosity, PrintStream out) {
+        if (underConstruction) {
+            return;
+        }
         if (currentWork != null || orderQueue.isEmpty()) {
             return;
         }

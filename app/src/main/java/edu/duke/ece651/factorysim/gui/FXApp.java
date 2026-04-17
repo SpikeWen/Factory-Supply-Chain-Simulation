@@ -3,11 +3,13 @@ package edu.duke.ece651.factorysim.gui;
 import edu.duke.ece651.factorysim.controller.SimulationController;
 import edu.duke.ece651.factorysim.io.JsonConfigLoader;
 import edu.duke.ece651.factorysim.model.Building;
+import edu.duke.ece651.factorysim.model.BuildableBuildingType;
 import edu.duke.ece651.factorysim.model.Road;
 import edu.duke.ece651.factorysim.simulation.Simulation;
 import javafx.application.Application;
 import javafx.application.Platform;
 import javafx.geometry.Insets;
+import javafx.geometry.Orientation;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.Cursor;
@@ -51,6 +53,7 @@ public class FXApp extends Application {
     private ComboBox<String> srcBox = new ComboBox<>();
     private ComboBox<String> dstBox = new ComboBox<>();
     private ComboBox<String> requestBox = new ComboBox<>();
+    private ComboBox<String> buildTypeBox = new ComboBox<>();
 
     private TextArea logArea;
     private final StringBuilder logLineBuffer = new StringBuilder();
@@ -129,11 +132,12 @@ public class FXApp extends Application {
         mapScrollPane.setPannable(true);
         mapScrollPane.setFitToHeight(false);
         mapScrollPane.setFitToWidth(false);
-        root.setCenter(mapScrollPane);
+        mapScrollPane.setMinHeight(0);
+        mapScrollPane.setMinWidth(0);
 
         VBox rightPanel = new VBox(10);
         rightPanel.setPadding(new Insets(10));
-        rightPanel.setPrefWidth(260);
+        rightPanel.setPrefWidth(240);
 
         // ===== Step & Finish =====
         TextField stepInput = new TextField("1");
@@ -163,6 +167,22 @@ public class FXApp extends Application {
             handleRequestAction(itemField.getText(), requestBox.getValue());
         });
 
+        // ===== Build Building =====
+        TextField buildNameField = new TextField();
+        buildNameField.setPromptText("New building name");
+        TextField buildXField = new TextField();
+        buildXField.setPromptText("x");
+        TextField buildYField = new TextField();
+        buildYField.setPromptText("y");
+        HBox buildLocationBox = new HBox(5, buildXField, buildYField);
+        Button buildBtn = new Button("Build");
+        buildBtn.setCursor(Cursor.HAND);
+
+        buildBtn.setOnAction(e -> {
+            handleBuildAction(buildNameField.getText(), buildTypeBox.getValue(),
+                    buildXField.getText(), buildYField.getText());
+        });
+
         // ===== Connect =====
         Button connectBtn = new Button("Connect");
         connectBtn.setCursor(Cursor.HAND);
@@ -183,6 +203,7 @@ public class FXApp extends Application {
         srcBox.setCursor(Cursor.HAND);
         dstBox.setCursor(Cursor.HAND);
         requestBox.setCursor(Cursor.HAND);
+        buildTypeBox.setCursor(Cursor.HAND);
 
         v0.setOnAction(e -> {
             controller.setVerbosity(0);
@@ -204,19 +225,37 @@ public class FXApp extends Application {
                 stepInput, stepBtn, finishBtn,
                 new Label("Request Item"),
                 itemField, requestBox, requestBtn,
+                new Label("Build Building"),
+                buildNameField, buildTypeBox, buildLocationBox, buildBtn,
                 new Label("Connect"),
                 srcBox, dstBox, connectBtn,
                 new Label("Verbosity"),
                 verboseBox
         );
 
-        root.setRight(rightPanel);
-
         // ===== Log Area =====
         logArea = new TextArea();
         logArea.setEditable(false);
-        logArea.setPrefHeight(120);
-        root.setBottom(logArea);
+        logArea.setMinHeight(80);
+        logArea.setPrefHeight(110);
+        logArea.setMaxHeight(180);
+
+        ScrollPane rightScrollPane = new ScrollPane(rightPanel);
+        rightScrollPane.setFitToWidth(true);
+        rightScrollPane.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+        rightScrollPane.setPrefWidth(280);
+        rightScrollPane.setMinWidth(250);
+        rightScrollPane.setMinHeight(0);
+
+        BorderPane mainArea = new BorderPane();
+        mainArea.setCenter(mapScrollPane);
+        mainArea.setRight(rightScrollPane);
+        mainArea.setMinHeight(0);
+
+        SplitPane verticalSplit = new SplitPane(mainArea, logArea);
+        verticalSplit.setOrientation(Orientation.VERTICAL);
+        verticalSplit.setDividerPositions(0.80);
+        root.setCenter(verticalSplit);
 
         // IMPORTANT: redirect output BEFORE simulation is created
         redirectOutput(logArea);
@@ -232,10 +271,17 @@ public class FXApp extends Application {
      * Initializes dropdowns after controller is ready.
      */
     private void initDropdowns() {
+        srcBox.getItems().clear();
+        dstBox.getItems().clear();
+        requestBox.getItems().clear();
+        buildTypeBox.getItems().clear();
         for (Building b : controller.getBuildings()) {
             srcBox.getItems().add(b.getName());
             dstBox.getItems().add(b.getName());
             requestBox.getItems().add(b.getName());
+        }
+        for (BuildableBuildingType type : controller.getBuildableBuildingTypes()) {
+            buildTypeBox.getItems().add(type.getName());
         }
     }
 
@@ -272,6 +318,10 @@ public class FXApp extends Application {
 
             Rectangle rect = new Rectangle(x, y, BUILDING_SIZE, BUILDING_SIZE);
             rect.setFill(getColor(b));
+            if (b.isUnderConstruction()) {
+                rect.setStroke(Color.FIREBRICK);
+                rect.setStrokeWidth(2);
+            }
             rect.setArcWidth(8);
             rect.setArcHeight(8);
             rect.setUserData(BUILDING_NODE);
@@ -293,7 +343,9 @@ public class FXApp extends Application {
             coords.setLayoutY(y + BUILDING_SIZE + 2);
             coords.setUserData(BUILDING_NODE);
 
-            Tooltip tooltip = new Tooltip(b.getName() + " @ (" + b.getX() + ", " + b.getY() + ")");
+            String state = b.isUnderConstruction() ? " (under construction)" : "";
+            Tooltip tooltip = new Tooltip(b.getName() + state
+                    + " @ (" + b.getX() + ", " + b.getY() + ")");
             Tooltip.install(rect, tooltip);
             rect.setCursor(Cursor.HAND);
 
@@ -308,6 +360,9 @@ public class FXApp extends Application {
      * Color mapping for buildings.
      */
     private Color getColor(Building b) {
+        if (b.isUnderConstruction()) {
+            return Color.LIGHTGRAY;
+        }
         String type = b.getClass().getSimpleName().toLowerCase();
 
         if (type.contains("mine")) return Color.ORANGE;
@@ -357,6 +412,7 @@ public class FXApp extends Application {
             controller.step(n);
             refreshCycleDisplay();
             refreshTransportSummary();
+            redrawConnections();
             setStatus("Advanced simulation by " + n + " cycle(s)");
         } catch (Exception ex) {
             setStatus("Invalid step count");
@@ -367,6 +423,7 @@ public class FXApp extends Application {
         controller.finish();
         refreshCycleDisplay();
         refreshTransportSummary();
+        redrawConnections();
         setStatus("Simulation finished");
     }
 
@@ -386,6 +443,32 @@ public class FXApp extends Application {
         controller.request(item, building);
         refreshTransportSummary();
         setStatus("Requested '" + item + "' from '" + building + "'");
+    }
+
+    private void handleBuildAction(String rawName, String typeName, String rawX, String rawY) {
+        if (rawName == null || rawName.trim().isEmpty()) {
+            setStatus("Enter a building name before building");
+            return;
+        }
+        if (typeName == null) {
+            setStatus("Select a building type to build");
+            return;
+        }
+        try {
+            int x = Integer.parseInt(rawX.trim());
+            int y = Integer.parseInt(rawY.trim());
+            String name = rawName.trim().replace("'", "");
+            controller.buildBuilding(name, typeName, x, y);
+            if (!controller.wasLastBuildSuccessful()) {
+                setStatus(controller.getLastBuildMessage());
+                return;
+            }
+            initDropdowns();
+            redrawConnections();
+            setStatus(controller.getLastBuildMessage());
+        } catch (Exception ex) {
+            setStatus("Enter valid integer coordinates for the new building");
+        }
     }
 
     private void handleConnectAction(String src, String dst) {

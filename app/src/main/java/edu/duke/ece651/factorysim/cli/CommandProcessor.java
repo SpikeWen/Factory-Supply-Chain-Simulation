@@ -73,6 +73,9 @@ public class CommandProcessor {
       case "connect":
         handleConnect(trimmed);
         break;
+      case "build":
+        handleBuild(trimmed);
+        break;
       default:
         System.out.println("Invalid command. Type 'help' for usage.");
     }
@@ -86,6 +89,26 @@ public class CommandProcessor {
     System.out.println("  help");
     System.out.println("  verbose <0|1|2>");
     System.out.println("  connect 'SRC' to 'DST'");
+    System.out.println("  build 'NAME' as 'TYPE' at X Y");
+  }
+
+  /**
+   * Handles the "build" command.
+   */
+  private void handleBuild(String line) {
+    Pattern p = Pattern.compile("build '(.+)' as '(.+)' at (-?\\d+) (-?\\d+)");
+    Matcher m = p.matcher(line);
+
+    if (!m.matches()) {
+      System.out.println("Invalid build command");
+      return;
+    }
+
+    String name = m.group(1);
+    String type = m.group(2);
+    int x = Integer.parseInt(m.group(3));
+    int y = Integer.parseInt(m.group(4));
+    controller.buildBuilding(name, type, x, y);
   }
 
   /**

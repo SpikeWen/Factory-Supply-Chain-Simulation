@@ -56,7 +56,7 @@ public class Factory extends Building {
      */
     @Override
     public boolean canProduce(String itemName) {
-        return type.getRecipeNames().contains(itemName);
+        return !isUnderConstruction() && type.getRecipeNames().contains(itemName);
     }
 
     /**

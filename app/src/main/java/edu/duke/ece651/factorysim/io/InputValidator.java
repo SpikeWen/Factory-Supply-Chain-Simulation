@@ -1,6 +1,8 @@
 package edu.duke.ece651.factorysim.io;
 
 import edu.duke.ece651.factorysim.model.BuildingDefinition;
+import edu.duke.ece651.factorysim.model.BuildableBuildingType;
+import edu.duke.ece651.factorysim.model.CostItem;
 import edu.duke.ece651.factorysim.model.FactoryType;
 import edu.duke.ece651.factorysim.model.ProductionDefinition;
 import edu.duke.ece651.factorysim.model.Recipe;
@@ -24,9 +26,12 @@ public class InputValidator {
         requireNotNull(definition, "definition");
         validateUniqueRecipeNames(definition.getRecipes());
         validateUniqueFactoryTypeNames(definition.getFactoryTypes());
+        validateUniqueBuildableTypeNames(definition.getBuildableBuildingTypes());
         validateUniqueBuildingNames(definition.getBuildings());
         validateRecipeNames(definition.getRecipes());
         validateFactoryTypeNames(definition.getFactoryTypes());
+        validateBuildableTypes(definition.getBuildableBuildingTypes(), definition.getRecipes());
+        validateCosts(definition.getRoadCost(), definition.getRecipes(), "road cost");
         validateBuildingNames(definition.getBuildings());
         validateRecipeLatencies(definition.getRecipes());
         validateRecipeIngredients(definition.getRecipes());
@@ -80,6 +85,93 @@ public class InputValidator {
         for (BuildingDefinition building : buildings) {
             requireNotNull(building, "building");
             ensureUniqueName(building.getName(), seenNames, "building");
+        }
+    }
+
+    private void validateUniqueBuildableTypeNames(List<BuildableBuildingType> buildableTypes) {
+        requireNotNull(buildableTypes, "buildableTypes");
+        Set<String> seenNames = new HashSet<>();
+        for (BuildableBuildingType buildableType : buildableTypes) {
+            requireNotNull(buildableType, "buildableType");
+            ensureUniqueName(buildableType.getName(), seenNames, "buildable building type");
+        }
+    }
+
+    private void validateBuildableTypes(List<BuildableBuildingType> buildableTypes,
+                                        List<Recipe> recipes) {
+        requireNotNull(buildableTypes, "buildableTypes");
+        Map<String, Recipe> recipeRegistry = buildRecipeRegistry(recipes);
+        for (BuildableBuildingType buildableType : buildableTypes) {
+            requireNotNull(buildableType, "buildableType");
+            validateName(buildableType.getName(), "buildable building type");
+            String kind = buildableType.getKind();
+            if (!BuildableBuildingType.FACTORY.equals(kind)
+                    && !BuildableBuildingType.MINE.equals(kind)
+                    && !BuildableBuildingType.STORAGE.equals(kind)) {
+                throw new IllegalArgumentException(
+                        "Buildable type '" + buildableType.getName()
+                                + "' must have type factory, mine, or storage");
+            }
+
+            if (buildableType.isFactory()) {
+                if (buildableType.getRecipeNames().isEmpty()) {
+                    throw new IllegalArgumentException(
+                            "Buildable factory type '" + buildableType.getName()
+                                    + "' must list at least one recipe");
+                }
+                for (String recipeName : buildableType.getRecipeNames()) {
+                    requireNotNull(recipeName, "buildable factory recipe");
+                    if (!recipeRegistry.containsKey(recipeName)) {
+                        throw new IllegalArgumentException(
+                                "Unknown recipe '" + recipeName
+                                        + "' in buildable type '" + buildableType.getName() + "'");
+                    }
+                }
+            } else if (buildableType.isMine()) {
+                Recipe recipe = recipeRegistry.get(buildableType.getMineOutput());
+                if (recipe == null || !recipe.isRawResource()) {
+                    throw new IllegalArgumentException(
+                            "Buildable mine type '" + buildableType.getName()
+                                    + "' must reference a raw-resource recipe");
+                }
+            } else if (buildableType.isStorage()) {
+                if (!recipeRegistry.containsKey(buildableType.getStores())) {
+                    throw new IllegalArgumentException(
+                            "Unknown recipe for buildable storage: "
+                                    + buildableType.getStores());
+                }
+                requireNotNull(buildableType.getCapacity(), "buildable storage capacity");
+                requireNotNull(buildableType.getPriority(), "buildable storage priority");
+                if (buildableType.getCapacity() < 1) {
+                    throw new IllegalArgumentException(
+                            "Buildable storage type '" + buildableType.getName()
+                                    + "' must have capacity > 0");
+                }
+                if (buildableType.getPriority() <= 0.0) {
+                    throw new IllegalArgumentException(
+                            "Buildable storage type '" + buildableType.getName()
+                                    + "' must have priority > 0");
+                }
+            }
+            validateCosts(buildableType.getCost(), recipes,
+                    "cost for buildable type '" + buildableType.getName() + "'");
+        }
+    }
+
+    private void validateCosts(List<CostItem> costs, List<Recipe> recipes, String context) {
+        requireNotNull(costs, context);
+        Map<String, Recipe> recipeRegistry = buildRecipeRegistry(recipes);
+        for (CostItem cost : costs) {
+            requireNotNull(cost, context);
+            requireNotNull(cost.getItem(), context + " item");
+            if (cost.getCount() < 1) {
+                throw new IllegalArgumentException(
+                        "Resource count in " + context + " must be at least 1");
+            }
+            if (!recipeRegistry.containsKey(cost.getItem())) {
+                throw new IllegalArgumentException(
+                        "Unknown resource '" + cost.getItem() + "' in " + context);
+            }
         }
     }
 

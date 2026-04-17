@@ -139,6 +139,51 @@ class JsonConfigLoaderTest {
     }
 
     @Test
+    void test_load_buildableTypesAndRoadCost() throws IOException {
+        Path jsonFile = writeJson(
+                "{\n"
+                + "  \"types\" : [\n"
+                + "    {\n"
+                + "      \"name\" : \"DoorFactory\",\n"
+                + "      \"type\" : \"factory\",\n"
+                + "      \"cost\" : [{\"item\" : \"wood\", \"count\" : 2}],\n"
+                + "      \"info\" : {\"recipes\" : [\"door\"]}\n"
+                + "    },\n"
+                + "    {\n"
+                + "      \"name\" : \"WoodMine\",\n"
+                + "      \"type\" : \"mine\",\n"
+                + "      \"info\" : {\"mine\" : \"wood\"}\n"
+                + "    },\n"
+                + "    {\n"
+                + "      \"name\" : \"DoorStorage\",\n"
+                + "      \"type\" : \"storage\",\n"
+                + "      \"info\" : {\"stores\" : \"door\", \"capacity\" : 5, \"priority\" : 1.0}\n"
+                + "    }\n"
+                + "  ],\n"
+                + "  \"roadCost\" : [{\"item\" : \"wood\", \"count\" : 1}],\n"
+                + "  \"buildings\" : [\n"
+                + "    {\"name\" : \"W\", \"mine\" : \"wood\", \"x\" : 0, \"y\" : 0, \"sources\" : []}\n"
+                + "  ],\n"
+                + "  \"recipes\" : [\n"
+                + "    {\"output\" : \"door\", \"ingredients\" : {\"wood\" : 1}, \"latency\" : 2},\n"
+                + "    {\"output\" : \"wood\", \"ingredients\" : {}, \"latency\" : 1}\n"
+                + "  ]\n"
+                + "}\n");
+
+        ProductionDefinition definition = new JsonConfigLoader().load(jsonFile.toString());
+
+        assertEquals(1, definition.getFactoryTypes().size());
+        assertEquals("DoorFactory", definition.getFactoryTypes().get(0).getName());
+        assertEquals(3, definition.getBuildableBuildingTypes().size());
+        assertEquals("DoorFactory", definition.getBuildableBuildingTypes().get(0).getName());
+        assertEquals(1, definition.getBuildableBuildingTypes().get(0).getCost().size());
+        assertEquals("wood", definition.getBuildableBuildingTypes().get(0).getCost().get(0).getItem());
+        assertEquals(2, definition.getBuildableBuildingTypes().get(0).getCost().get(0).getCount());
+        assertEquals(1, definition.getRoadCost().size());
+        assertEquals("wood", definition.getRoadCost().get(0).getItem());
+    }
+
+    @Test
     void test_load_missingTopLevelField() throws IOException {
         Path jsonFile = writeJson(
                 "{\n"

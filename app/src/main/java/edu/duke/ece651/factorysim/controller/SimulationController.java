@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import edu.duke.ece651.factorysim.model.Building;
+import edu.duke.ece651.factorysim.model.BuildableBuildingType;
 import edu.duke.ece651.factorysim.model.Road;
 import edu.duke.ece651.factorysim.simulation.ProductionSimulation;
 import edu.duke.ece651.factorysim.simulation.Simulation;
@@ -33,6 +34,12 @@ public class SimulationController {
 
     public void connect(String src, String dst) {
         simulation.connect(src, dst);
+    }
+
+    public void buildBuilding(String name, String typeName, int x, int y) {
+        if (simulation instanceof ProductionSimulation) {
+            ((ProductionSimulation) simulation).buildBuilding(name, typeName, x, y);
+        }
     }
 
     public int getCurrentCycle() {
@@ -78,5 +85,26 @@ public class SimulationController {
       return ((ProductionSimulation) simulation).getLastConnectMessage();
     }
     return "";
+  }
+
+  public boolean wasLastBuildSuccessful() {
+    if (simulation instanceof ProductionSimulation) {
+      return ((ProductionSimulation) simulation).wasLastBuildSuccessful();
+    }
+    return true;
+  }
+
+  public String getLastBuildMessage() {
+    if (simulation instanceof ProductionSimulation) {
+      return ((ProductionSimulation) simulation).getLastBuildMessage();
+    }
+    return "";
+  }
+
+  public List<BuildableBuildingType> getBuildableBuildingTypes() {
+    if (simulation instanceof ProductionSimulation) {
+      return ((ProductionSimulation) simulation).getBuildableBuildingTypes();
+    }
+    return new ArrayList<>();
   }
 }

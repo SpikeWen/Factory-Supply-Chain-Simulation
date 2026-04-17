@@ -9,6 +9,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 import edu.duke.ece651.factorysim.model.Building;
+import edu.duke.ece651.factorysim.model.BuildableBuildingType;
 import edu.duke.ece651.factorysim.model.Road;
 import edu.duke.ece651.factorysim.simulation.ProductionSimulation;
 import edu.duke.ece651.factorysim.simulation.Simulation;
@@ -29,6 +30,26 @@ public class SimulationControllerTest {
         verify(sim).step(3);
         verify(sim).finish();
         verify(sim).connect("mineA", "factoryB");
+    }
+
+    @Test
+    public void testBuildBuilding_withProductionSimulation() {
+        ProductionSimulation sim = mock(ProductionSimulation.class);
+        SimulationController controller = new SimulationController(sim);
+
+        controller.buildBuilding("B", "Type", 1, 2);
+
+        verify(sim).buildBuilding("B", "Type", 1, 2);
+    }
+
+    @Test
+    public void testBuildBuilding_withNonProductionSimulation() {
+        Simulation sim = mock(Simulation.class);
+        SimulationController controller = new SimulationController(sim);
+
+        controller.buildBuilding("B", "Type", 1, 2);
+
+        verifyNoMoreInteractions(sim);
     }
 
     @Test
@@ -150,5 +171,42 @@ public class SimulationControllerTest {
 
         assertTrue(controller.wasLastConnectSuccessful());
         assertEquals("", controller.getLastConnectMessage());
+    }
+
+    @Test
+    public void testLastBuildStatus_withProductionSimulation() {
+        ProductionSimulation sim = mock(ProductionSimulation.class);
+        when(sim.wasLastBuildSuccessful()).thenReturn(false);
+        when(sim.getLastBuildMessage()).thenReturn("build failed");
+
+        SimulationController controller = new SimulationController(sim);
+
+        assertEquals(false, controller.wasLastBuildSuccessful());
+        assertEquals("build failed", controller.getLastBuildMessage());
+        verify(sim).wasLastBuildSuccessful();
+        verify(sim).getLastBuildMessage();
+    }
+
+    @Test
+    public void testBuildableTypes_withProductionSimulation() {
+        ProductionSimulation sim = mock(ProductionSimulation.class);
+        BuildableBuildingType type = new BuildableBuildingType(
+                "T", "mine", List.of(), "iron", null, null, null, List.of());
+        when(sim.getBuildableBuildingTypes()).thenReturn(List.of(type));
+
+        SimulationController controller = new SimulationController(sim);
+
+        assertEquals(1, controller.getBuildableBuildingTypes().size());
+        verify(sim).getBuildableBuildingTypes();
+    }
+
+    @Test
+    public void testBuildHelpers_withNonProductionSimulation() {
+        Simulation sim = mock(Simulation.class);
+        SimulationController controller = new SimulationController(sim);
+
+        assertTrue(controller.wasLastBuildSuccessful());
+        assertEquals("", controller.getLastBuildMessage());
+        assertTrue(controller.getBuildableBuildingTypes().isEmpty());
     }
 }

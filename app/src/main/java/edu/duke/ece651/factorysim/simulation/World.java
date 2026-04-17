@@ -37,6 +37,11 @@ public class World {
         buildingPositions.put(name, new int[]{x, y});
     }
 
+    /** Returns true if any building or road already occupies (x, y). */
+    public boolean isOccupied(int x, int y) {
+        return grid.containsKey(key(x, y));
+    }
+
     // -----------------------------------------------------------------------
     // Connection planning
     // -----------------------------------------------------------------------
@@ -79,6 +84,24 @@ public class World {
         }
 
         return Math.max(0, path.size() - 2);
+    }
+
+    public int countNewRoadTilesForConnection(int srcX, int srcY, int dstX, int dstY) {
+        List<int[]> path = findPath(srcX, srcY, dstX, dstY);
+        if (path == null) {
+            throw new IllegalStateException(
+                    "No path found between (" + srcX + "," + srcY + ") and ("
+                            + dstX + "," + dstY + ")");
+        }
+
+        int newRoadTiles = 0;
+        for (int i = 1; i < path.size() - 1; i++) {
+            String rk = key(path.get(i)[0], path.get(i)[1]);
+            if (!roads.containsKey(rk)) {
+                newRoadTiles++;
+            }
+        }
+        return newRoadTiles;
     }
 
     // -----------------------------------------------------------------------

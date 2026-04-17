@@ -2,15 +2,23 @@ package edu.duke.ece651.factorysim.simulation;
 
 import java.io.PrintStream;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 
 import edu.duke.ece651.factorysim.model.Building;
+import edu.duke.ece651.factorysim.model.BuildableBuildingType;
+import edu.duke.ece651.factorysim.model.CostItem;
+import edu.duke.ece651.factorysim.model.Factory;
+import edu.duke.ece651.factorysim.model.FactoryType;
+import edu.duke.ece651.factorysim.model.Mine;
 import edu.duke.ece651.factorysim.model.Order;
 import edu.duke.ece651.factorysim.model.Recipe;
 import edu.duke.ece651.factorysim.model.Road;
+import edu.duke.ece651.factorysim.model.Storage;
 
 /**
  * Core runtime for the factory simulation.
@@ -52,6 +60,12 @@ public class ProductionSimulation implements Simulation {
     /** World grid managing road tiles and building positions. */
     private final World world;
 
+    /** Runtime-buildable type definitions keyed by display/type name. */
+    private final Map<String, BuildableBuildingType> buildableTypes;
+
+    /** Cost for each newly placed road tile. */
+    private final List<CostItem> roadCost;
+
     /**
      * Transit latency lookup: producer name → requester name → road-segment count.
      * 0 means direct adjacency (same behaviour as evolution 1).
@@ -63,9 +77,14 @@ public class ProductionSimulation implements Simulation {
      */
     private final TreeMap<Integer, List<PendingDelivery>> pendingDeliveries = new TreeMap<>();
 
+    /** Road connections waiting for their construction materials. */
+    private final List<PendingRoadConnection> pendingRoadConnections = new ArrayList<>();
+
     /** Most recent connect command result for UI feedback. */
     private boolean lastConnectSucceeded = true;
     private String lastConnectMessage = "";
+    private boolean lastBuildSucceeded = true;
+    private String lastBuildMessage = "";
 
     // -----------------------------------------------------------------------
     // Constructor
@@ -81,9 +100,19 @@ public class ProductionSimulation implements Simulation {
     public ProductionSimulation(List<Building> buildings,
             Map<String, Recipe> recipeRegistry,
             PrintStream out) {
+        this(buildings, recipeRegistry, List.of(), List.of(), out);
+    }
+
+    public ProductionSimulation(List<Building> buildings,
+            Map<String, Recipe> recipeRegistry,
+            List<BuildableBuildingType> buildableTypes,
+            List<CostItem> roadCost,
+            PrintStream out) {
         this.buildings = new ArrayList<>(buildings);
         this.recipeRegistry = recipeRegistry;
         this.out = out;
+        this.buildableTypes = buildBuildableTypeRegistry(buildableTypes);
+        this.roadCost = new ArrayList<>(roadCost);
 
         // Build the world grid with all building positions.
         this.world = new World();
@@ -202,11 +231,41 @@ public class ProductionSimulation implements Simulation {
         }
 
         try {
-            placeRoads(src, dst);
-            if (!target.getSources().contains(source)) {
-                target.addSource(source);
+            if (isRoadConnectionPending(src, dst)) {
+                lastConnectSucceeded = false;
+                lastConnectMessage = "Error: connection '" + src + "' -> '" + dst
+                        + "' is already under construction.";
+                out.println(lastConnectMessage);
+                return;
             }
-            int latency = getTransitLatency(src, dst);
+
+            int[] sp = world.getBuildingPosition(src);
+            int[] dp = world.getBuildingPosition(dst);
+            int newRoadTiles = world.countNewRoadTilesForConnection(sp[0], sp[1], dp[0], dp[1]);
+            Map<String, Integer> constructionCost = toRoadConstructionCost(newRoadTiles);
+            if (!constructionCost.isEmpty()) {
+                if (!canObtainConstructionCost(constructionCost)) {
+                    lastConnectSucceeded = false;
+                    lastConnectMessage = "Error: cannot connect '" + src + "' to '" + dst
+                            + "': road construction resources are not currently obtainable.";
+                    out.println(lastConnectMessage);
+                    return;
+                }
+
+                requestConstructionMaterials(target, constructionCost);
+                pendingRoadConnections.add(new PendingRoadConnection(
+                        source, target, constructionCost, newRoadTiles));
+                for (Building b : buildings) {
+                    b.tryStartWork(currentCycle, verbosity, out);
+                }
+                lastConnectSucceeded = true;
+                lastConnectMessage = "[connect] " + src + " -> " + dst
+                        + " under construction (" + newRoadTiles + " new road tile(s))";
+                out.println(lastConnectMessage);
+                return;
+            }
+
+            int latency = activateConnection(source, target);
             lastConnectSucceeded = true;
             lastConnectMessage = "[connect] " + src + " -> " + dst
                     + " (transit latency: " + latency + " cycle(s))";
@@ -219,9 +278,177 @@ public class ProductionSimulation implements Simulation {
         }
     }
 
+    /**
+     * Builds a new runtime building from a phase-3 buildable type.
+     *
+     * <p>If the type has no resource cost, the building is usable immediately.
+     * Otherwise the location is reserved, the building is shown as under
+     * construction, and construction materials are requested from existing
+     * operational buildings.
+     */
+    public void buildBuilding(String name, String typeName, int x, int y) {
+        if (findBuilding(name) != null) {
+            failBuild("Error: building '" + name + "' already exists.");
+            return;
+        }
+        BuildableBuildingType type = buildableTypes.get(typeName);
+        if (type == null) {
+            failBuild("Error: buildable type '" + typeName + "' not found.");
+            return;
+        }
+        if (world.isOccupied(x, y)) {
+            failBuild("Error: location (" + x + "," + y + ") is already occupied.");
+            return;
+        }
+
+        Map<String, Integer> constructionCost = toCostMap(type.getCost());
+        if (!constructionCost.isEmpty() && !canObtainConstructionCost(constructionCost)) {
+            failBuild("Error: cannot build '" + name
+                    + "': construction resources are not currently obtainable.");
+            return;
+        }
+
+        Building building = createBuildingFromType(name, type);
+        building.setLocation(x, y);
+        if (!constructionCost.isEmpty()) {
+            building.markUnderConstruction(constructionCost);
+        }
+        buildings.add(building);
+        world.placeBuilding(x, y, name);
+
+        if (constructionCost.isEmpty()) {
+            lastBuildSucceeded = true;
+            lastBuildMessage = "[build] " + name + " built as " + typeName
+                    + " at (" + x + "," + y + ")";
+            out.println(lastBuildMessage);
+            return;
+        }
+
+        requestConstructionMaterials(building, constructionCost);
+        for (Building b : buildings) {
+            b.tryStartWork(currentCycle, verbosity, out);
+        }
+        lastBuildSucceeded = true;
+        lastBuildMessage = "[build] " + name + " under construction as "
+                + typeName + " at (" + x + "," + y + ")";
+        out.println(lastBuildMessage);
+    }
+
     // -----------------------------------------------------------------------
     // Internal helpers
     // -----------------------------------------------------------------------
+
+    private Map<String, BuildableBuildingType> buildBuildableTypeRegistry(
+            List<BuildableBuildingType> types) {
+        Map<String, BuildableBuildingType> registry = new LinkedHashMap<>();
+        for (BuildableBuildingType type : types) {
+            registry.put(type.getName(), type);
+        }
+        return registry;
+    }
+
+    private Building createBuildingFromType(String name, BuildableBuildingType type) {
+        if (type.isMine()) {
+            return new Mine(name, recipeRegistry.get(type.getMineOutput()));
+        }
+        if (type.isStorage()) {
+            return new Storage(name, type.getStores(), type.getCapacity(),
+                    type.getPriority(), new ArrayList<>());
+        }
+        FactoryType factoryType = new FactoryType(type.getName(), type.getRecipeNames());
+        return new Factory(name, factoryType, new ArrayList<>(), recipeRegistry);
+    }
+
+    private Map<String, Integer> toCostMap(List<CostItem> costs) {
+        Map<String, Integer> costMap = new LinkedHashMap<>();
+        for (CostItem cost : costs) {
+            costMap.merge(cost.getItem(), cost.getCount(), Integer::sum);
+        }
+        return costMap;
+    }
+
+    private Map<String, Integer> toRoadConstructionCost(int newRoadTiles) {
+        Map<String, Integer> totalCost = new LinkedHashMap<>();
+        if (newRoadTiles <= 0) {
+            return totalCost;
+        }
+        for (CostItem cost : roadCost) {
+            totalCost.merge(cost.getItem(), cost.getCount() * newRoadTiles, Integer::sum);
+        }
+        return totalCost;
+    }
+
+    private boolean canObtainConstructionCost(Map<String, Integer> constructionCost) {
+        for (String item : constructionCost.keySet()) {
+            if (selectGlobalSource(item) == null) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private void requestConstructionMaterials(Building building,
+                                              Map<String, Integer> constructionCost) {
+        for (Map.Entry<String, Integer> entry : constructionCost.entrySet()) {
+            for (int i = 0; i < entry.getValue(); i++) {
+                Building source = selectGlobalSource(entry.getKey());
+                source.processRequest(entry.getKey(), building,
+                        orderCounter, currentCycle, verbosity, out);
+            }
+        }
+    }
+
+    private Building selectGlobalSource(String item) {
+        Building best = null;
+        int bestCount = Integer.MAX_VALUE;
+        for (Building building : buildings) {
+            if (building.canProduce(item) && building.getQueueSize() < bestCount) {
+                best = building;
+                bestCount = building.getQueueSize();
+            }
+        }
+        return best;
+    }
+
+    private void completeReadyConstructionProjects() {
+        for (Building building : buildings) {
+            if (building.isUnderConstruction() && building.hasConstructionMaterials()) {
+                building.completeConstruction();
+                out.println("[build complete] " + building.getName()
+                        + " completed at time " + currentCycle);
+            }
+        }
+    }
+
+    private void completeReadyRoadConnections() {
+        for (int i = 0; i < pendingRoadConnections.size();) {
+            PendingRoadConnection pending = pendingRoadConnections.get(i);
+            if (!pending.target.hasItems(pending.cost)) {
+                i++;
+                continue;
+            }
+
+            pending.target.consumeItems(pending.cost);
+            try {
+                int latency = activateConnection(pending.source, pending.target);
+                out.println("[connect complete] " + pending.source.getName() + " -> "
+                        + pending.target.getName() + " (transit latency: "
+                        + latency + " cycle(s), built " + pending.newRoadTiles
+                        + " new road tile(s))");
+            } catch (IllegalStateException e) {
+                out.println("Error: cannot complete connection '"
+                        + pending.source.getName() + "' to '"
+                        + pending.target.getName() + "': " + e.getMessage());
+            }
+            pendingRoadConnections.remove(i);
+        }
+    }
+
+    private void failBuild(String message) {
+        lastBuildSucceeded = false;
+        lastBuildMessage = message;
+        out.println(message);
+    }
 
     /**
      * Places roads between the buildings named {@code src} and {@code dst} and
@@ -238,6 +465,24 @@ public class ProductionSimulation implements Simulation {
                 .merge(dst, latency, Math::min);
     }
 
+    private int activateConnection(Building source, Building target) {
+        placeRoads(source.getName(), target.getName());
+        if (!target.getSources().contains(source)) {
+            target.addSource(source);
+        }
+        return getTransitLatency(source.getName(), target.getName());
+    }
+
+    private boolean isRoadConnectionPending(String src, String dst) {
+        for (PendingRoadConnection pending : pendingRoadConnections) {
+            if (pending.source.getName().equals(src)
+                    && pending.target.getName().equals(dst)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /**
      * Returns the transit latency (in cycles) from {@code producerName} to
      * {@code requesterName}. Returns 0 if no connection was planned (direct
@@ -245,7 +490,7 @@ public class ProductionSimulation implements Simulation {
      */
     private int getTransitLatency(String producerName, String requesterName) {
         return transitLatencyMap
-                .getOrDefault(producerName, java.util.Collections.emptyMap())
+                .getOrDefault(producerName, Collections.emptyMap())
                 .getOrDefault(requesterName, 0);
     }
 
@@ -341,6 +586,9 @@ public class ProductionSimulation implements Simulation {
             }
         }
 
+        completeReadyConstructionProjects();
+        completeReadyRoadConnections();
+
         // Phase 3: per-cycle maintenance hooks.
         for (Building b : buildings) {
             b.performCycleMaintenance(orderCounter, currentCycle, verbosity, out);
@@ -383,6 +631,22 @@ public class ProductionSimulation implements Simulation {
         return lastConnectMessage;
     }
 
+    public boolean wasLastBuildSuccessful() {
+        return lastBuildSucceeded;
+    }
+
+    public String getLastBuildMessage() {
+        return lastBuildMessage;
+    }
+
+    public List<BuildableBuildingType> getBuildableBuildingTypes() {
+        return new ArrayList<>(buildableTypes.values());
+    }
+
+    public List<CostItem> getRoadCost() {
+        return new ArrayList<>(roadCost);
+    }
+
     // -----------------------------------------------------------------------
     // Inner classes
     // -----------------------------------------------------------------------
@@ -409,6 +673,21 @@ public class ProductionSimulation implements Simulation {
             this.requester = requester;
             this.producerName = producerName;
             this.itemName = itemName;
+        }
+    }
+
+    private static class PendingRoadConnection {
+        final Building source;
+        final Building target;
+        final Map<String, Integer> cost;
+        final int newRoadTiles;
+
+        PendingRoadConnection(Building source, Building target,
+                Map<String, Integer> cost, int newRoadTiles) {
+            this.source = source;
+            this.target = target;
+            this.cost = new LinkedHashMap<>(cost);
+            this.newRoadTiles = newRoadTiles;
         }
     }
 }
