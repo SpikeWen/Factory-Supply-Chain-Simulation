@@ -311,4 +311,16 @@ class FactoryTest {
     assertTrue(output.contains("MI:0"));
     assertFalse(output.contains("MW:"));
   }
+
+  @Test
+  void testProcessRequestRejectedWhenPendingRemoval() {
+      // Lines 92-93: isPendingRemoval() → return early without adding to queue
+      handleFactory.markPendingRemoval();
+      int queueBefore = handleFactory.getQueueSize();
+      int[] counter = {100};
+
+      handleFactory.processRequest("handle", null, counter, 0, 0, out);
+
+      assertEquals(queueBefore, handleFactory.getQueueSize());
+  }
 }

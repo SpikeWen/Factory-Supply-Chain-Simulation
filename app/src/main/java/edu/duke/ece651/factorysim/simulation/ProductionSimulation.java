@@ -86,10 +86,7 @@ public class ProductionSimulation implements Simulation {
     private boolean lastBuildSucceeded = true;
     private String lastBuildMessage = "";
 
-    // -----------------------------------------------------------------------
-    // Constructor
-    // -----------------------------------------------------------------------
-
+//constructors
     /**
      * Constructs a ProductionSimulation.
      *
@@ -128,10 +125,7 @@ public class ProductionSimulation implements Simulation {
         }
     }
 
-    // -----------------------------------------------------------------------
-    // Simulation interface
-    // -----------------------------------------------------------------------
-
+//simulation interface
     /**
      * Returns the current simulation cycle number.
      */
@@ -470,10 +464,7 @@ public class ProductionSimulation implements Simulation {
         out.println(lastBuildMessage);
     }
 
-    // -----------------------------------------------------------------------
-    // Internal helpers
-    // -----------------------------------------------------------------------
-
+//some helper methods
     private Map<String, BuildableBuildingType> buildBuildableTypeRegistry(
             List<BuildableBuildingType> types) {
         Map<String, BuildableBuildingType> registry = new LinkedHashMap<>();
@@ -737,9 +728,7 @@ public class ProductionSimulation implements Simulation {
         }
     }
 
-    /**
-     * Finds a building by name.
-     */
+//supporting find name of a building
     private Building findBuilding(String name) {
         for (Building b : buildings) {
             if (b.getName().equals(name)) {
@@ -784,10 +773,7 @@ public class ProductionSimulation implements Simulation {
         return new ArrayList<>(roadCost);
     }
 
-    // -----------------------------------------------------------------------
-    // Inner classes
-    // -----------------------------------------------------------------------
-
+ //inner classes 
     private static class CompletedWork {
         final Building producer;
         final Order order;
@@ -798,9 +784,7 @@ public class ProductionSimulation implements Simulation {
         }
     }
 
-    /**
-     * An item travelling through the road network to reach its destination.
-     */
+//for an item from src to dest
     private static class PendingDelivery {
         final Building requester;
         final String producerName;

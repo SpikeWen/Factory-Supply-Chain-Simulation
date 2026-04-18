@@ -3,6 +3,7 @@ package edu.duke.ece651.factorysim.io;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import edu.duke.ece651.factorysim.model.BuildingDefinition;
 import edu.duke.ece651.factorysim.model.BuildableBuildingType;
@@ -689,6 +690,76 @@ class InputValidatorTest {
                 () -> validator.validate(badRoadCost));
         assertEquals("Unknown resource 'stone' in road cost",
                 roadCostException.getMessage());
+    }
+
+//for coverage
+    @Test
+    void test_validate_buildableTypeWithInvalidKind() {
+        // Lines 108, 111: kind not factory/mine/storage → throw
+        Recipe wood = new Recipe("wood", new HashMap<>(), 1);
+        BuildableBuildingType invalid = new BuildableBuildingType(
+                "BadType", "widget", List.of(), null, null, null, null, List.of());
+        ProductionDefinition def = new ProductionDefinition(
+                List.of(wood), List.of(), List.of(invalid), List.of(), List.of());
+
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+                () -> validator.validate(def));
+        assertTrue(ex.getMessage().contains("must have type factory, mine, or storage"));
+    }
+
+    @Test
+    void test_validate_buildableFactoryWithUnknownRecipeName() {
+        // Lines 124-125: recipe name not in registry → throw
+        Recipe wood = new Recipe("wood", new HashMap<>(), 1);
+        BuildableBuildingType factory = new BuildableBuildingType(
+                "FactoryType", "factory", List.of("door"), null, null, null, null, List.of());
+        ProductionDefinition def = new ProductionDefinition(
+                List.of(wood), List.of(), List.of(factory), List.of(), List.of());
+
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+                () -> validator.validate(def));
+        assertTrue(ex.getMessage().contains("Unknown recipe 'door' in buildable type"));
+    }
+
+    @Test
+    void test_validate_buildableStorageWithUnknownStoresRecipe() {
+        // Lines 137-139: stores recipe not in registry → throw
+        Recipe wood = new Recipe("wood", new HashMap<>(), 1);
+        BuildableBuildingType storage = new BuildableBuildingType(
+                "StorageType", "storage", List.of(), null, "bolt", 5, 1.0, List.of());
+        ProductionDefinition def = new ProductionDefinition(
+                List.of(wood), List.of(), List.of(storage), List.of(), List.of());
+
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+                () -> validator.validate(def));
+        assertTrue(ex.getMessage().contains("Unknown recipe for buildable storage: bolt"));
+    }
+
+    @Test
+    void test_validate_buildableStorageTypeReachesElseIfBranch() {
+        // Line 137: else if (buildableType.isStorage()) evaluates to true
+        // A valid storage type exercises this branch without throwing
+        Recipe wood = new Recipe("wood", new HashMap<>(), 1);
+        BuildableBuildingType storage = new BuildableBuildingType(
+                "WoodStorage", "storage", List.of(), null, "wood", 5, 1.0, List.of());
+        ProductionDefinition def = new ProductionDefinition(
+                List.of(wood), List.of(), List.of(storage), List.of(), List.of());
+        assertDoesNotThrow(() -> validator.validate(def));
+    }
+
+    @Test
+    void test_validate_buildableStorageWithNonPositivePriority() {
+        // Lines 150-151: priority <= 0 → throw
+        Recipe wood = new Recipe("wood", new HashMap<>(), 1);
+        BuildableBuildingType storage = new BuildableBuildingType(
+                "StorageType", "storage", List.of(), null, "wood", 5, 0.0, List.of());
+        ProductionDefinition def = new ProductionDefinition(
+                List.of(wood), List.of(), List.of(storage), List.of(), List.of());
+
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+                () -> validator.validate(def));
+        assertEquals("Buildable storage type 'StorageType' must have priority > 0",
+                ex.getMessage());
     }
 
     private ProductionDefinition makeValidDefinition() {
