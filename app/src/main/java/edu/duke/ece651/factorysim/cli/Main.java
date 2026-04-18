@@ -36,6 +36,16 @@ public class Main {
       public void connect(String src, String dst) {
         System.out.println("Connect: " + src + " -> " + dst);
       }
+
+      @Override
+      public void disconnect(String src, String dst) {
+        System.out.println("Disconnect: " + src + " -> " + dst);
+      }
+
+      @Override
+      public void removeBuilding(String name) {
+        System.out.println("Remove: " + name);
+      }
     };
 
     CommandProcessor processor = new CommandProcessor(sim);

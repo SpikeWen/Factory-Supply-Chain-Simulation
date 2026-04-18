@@ -120,6 +120,12 @@ class DummySimulation implements Simulation {
     public void connect(String s, String d) {
         connectCount++;
     }
+
+    public void disconnect(String s, String d) {
+    }
+
+    public void removeBuilding(String name) {
+    }
 }
 
 class RecordingController extends SimulationController {

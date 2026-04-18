@@ -51,6 +51,7 @@ public abstract class Building {
     protected int y;
     private boolean underConstruction;
     private final Map<String, Integer> constructionCost;
+    private boolean pendingRemoval = false;
 
     /**
      * Returns the x coordinate of this building.
@@ -196,6 +197,19 @@ public abstract class Building {
         consumeItems(constructionCost);
         constructionCost.clear();
         underConstruction = false;
+    }
+
+    public void markPendingRemoval() {
+        this.pendingRemoval = true;
+    }
+
+    public boolean isPendingRemoval() {
+        return pendingRemoval;
+    }
+
+    /** Returns true if this building can be removed immediately (queue drained). */
+    public boolean canRemoveNow() {
+        return orderQueue.isEmpty();
     }
 
     /**

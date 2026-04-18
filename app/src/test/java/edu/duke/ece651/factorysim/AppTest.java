@@ -110,6 +110,14 @@ class AppTest {
             @Override
             public void connect(String src, String dst) {
             }
+
+            @Override
+            public void disconnect(String src, String dst) {
+            }
+
+            @Override
+            public void removeBuilding(String name) {
+            }
         };
 
         String input = "request 'iron' from 'M'\nstep 1\nfinish\n";

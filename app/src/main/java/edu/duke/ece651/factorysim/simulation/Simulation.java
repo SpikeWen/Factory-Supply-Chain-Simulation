@@ -32,5 +32,11 @@ public interface Simulation {
    */
   void connect(String src, String dst);
 
+  /** Removes the connection (and cleans up unused roads) between src and dst. */
+  void disconnect(String src, String dst);
+
+  /** Marks a building for removal; removes immediately if the queue is empty. */
+  void removeBuilding(String name);
+
   int getCurrentCycle();
 }

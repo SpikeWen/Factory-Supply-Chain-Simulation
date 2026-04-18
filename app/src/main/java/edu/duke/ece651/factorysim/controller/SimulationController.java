@@ -36,6 +36,14 @@ public class SimulationController {
         simulation.connect(src, dst);
     }
 
+    public void disconnect(String src, String dst) {
+        simulation.disconnect(src, dst);
+    }
+
+    public void removeBuilding(String name) {
+        simulation.removeBuilding(name);
+    }
+
     public void buildBuilding(String name, String typeName, int x, int y) {
         if (simulation instanceof ProductionSimulation) {
             ((ProductionSimulation) simulation).buildBuilding(name, typeName, x, y);
