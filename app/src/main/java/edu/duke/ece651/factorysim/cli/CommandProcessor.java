@@ -76,6 +76,12 @@ public class CommandProcessor {
       case "build":
         handleBuild(trimmed);
         break;
+      case "disconnect":
+        handleDisconnect(trimmed);
+        break;
+      case "remove":
+        handleRemove(trimmed);
+        break;
       default:
         System.out.println("Invalid command. Type 'help' for usage.");
     }
@@ -89,7 +95,9 @@ public class CommandProcessor {
     System.out.println("  help");
     System.out.println("  verbose <0|1|2>");
     System.out.println("  connect 'SRC' to 'DST'");
+    System.out.println("  disconnect 'SRC' from 'DST'");
     System.out.println("  build 'NAME' as 'TYPE' at X Y");
+    System.out.println("  remove 'BUILDING'");
   }
 
   /**
@@ -127,6 +135,36 @@ public class CommandProcessor {
     String dst = m.group(2);
 
     controller.connect(src, dst);
+  }
+
+  /**
+   * Handles the "disconnect" command.
+   */
+  private void handleDisconnect(String line) {
+    Pattern p = Pattern.compile("disconnect '(.+)' from '(.+)'");
+    Matcher m = p.matcher(line);
+
+    if (!m.matches()) {
+      System.out.println("Invalid disconnect command. Usage: disconnect 'SRC' from 'DST'");
+      return;
+    }
+
+    controller.disconnect(m.group(1), m.group(2));
+  }
+
+  /**
+   * Handles the "remove" command.
+   */
+  private void handleRemove(String line) {
+    Pattern p = Pattern.compile("remove '(.+)'");
+    Matcher m = p.matcher(line);
+
+    if (!m.matches()) {
+      System.out.println("Invalid remove command. Usage: remove 'BUILDING'");
+      return;
+    }
+
+    controller.removeBuilding(m.group(1));
   }
 
   /**

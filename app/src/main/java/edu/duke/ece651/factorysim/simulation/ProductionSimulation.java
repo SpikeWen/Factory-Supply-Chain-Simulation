@@ -279,6 +279,142 @@ public class ProductionSimulation implements Simulation {
     }
 
     /**
+     * {@inheritDoc}
+     *
+     * <p>Removes the logical connection from {@code src} to {@code dst}, then
+     * runs the complex road cleanup: finds shortest paths for all remaining
+     * connections through the existing road network, marks those roads, and
+     * deletes every road tile that is not on any remaining path.
+     */
+    @Override
+    public void disconnect(String src, String dst) {
+        Building source = findBuilding(src);
+        Building target = findBuilding(dst);
+
+        if (source == null) {
+            out.println("Error: building '" + src + "' not found.");
+            return;
+        }
+        if (target == null) {
+            out.println("Error: building '" + dst + "' not found.");
+            return;
+        }
+
+        Map<String, Integer> srcMap = transitLatencyMap.get(src);
+        if (srcMap == null || !srcMap.containsKey(dst)) {
+            out.println("Error: no connection from '" + src + "' to '" + dst + "'.");
+            return;
+        }
+
+        // Remove from latency map
+        srcMap.remove(dst);
+        if (srcMap.isEmpty()) {
+            transitLatencyMap.remove(src);
+        }
+
+        // Remove source from target's source list
+        List<Building> newSources = new ArrayList<>(target.getSources());
+        newSources.remove(source);
+        target.setSources(newSources);
+
+        // Complex road cleanup: recompute paths for all remaining connections
+        List<String[]> remaining = collectRemainingConnections();
+        Map<String, Integer> newLatencies = world.cleanupUnusedRoads(remaining);
+        updateLatenciesAfterCleanup(newLatencies);
+
+        out.println("[disconnect] " + src + " -> " + dst);
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>If the building's queue is empty (and for storage: stock and in-flight
+     * items are also zero) it is removed immediately. Otherwise it enters a
+     * draining state: it rejects new requests, but continues to finish work
+     * already queued, and is removed automatically once the queue drains.
+     */
+    @Override
+    public void removeBuilding(String name) {
+        Building target = findBuilding(name);
+        if (target == null) {
+            out.println("Error: building '" + name + "' not found.");
+            return;
+        }
+        if (target.isPendingRemoval()) {
+            out.println("Error: building '" + name + "' is already pending removal.");
+            return;
+        }
+
+        if (target.canRemoveNow()) {
+            doRemoveBuilding(target);
+        } else {
+            target.markPendingRemoval();
+            out.println("[remove] '" + name + "' is draining before removal.");
+        }
+    }
+
+    private void doRemoveBuilding(Building building) {
+        String name = building.getName();
+
+        // Remove this building as a source from all other buildings
+        for (Building b : buildings) {
+            if (b.getSources().contains(building)) {
+                List<Building> updated = new ArrayList<>(b.getSources());
+                updated.remove(building);
+                b.setSources(updated);
+            }
+        }
+
+        // Remove all connections involving this building from the latency map
+        transitLatencyMap.remove(name);
+        for (Map<String, Integer> map : transitLatencyMap.values()) {
+            map.remove(name);
+        }
+
+        // Complex road cleanup
+        List<String[]> remaining = collectRemainingConnections();
+        Map<String, Integer> newLatencies = world.cleanupUnusedRoads(remaining);
+        updateLatenciesAfterCleanup(newLatencies);
+
+        // Remove from world grid and buildings list
+        world.removeBuildingFromGrid(name);
+        buildings.remove(building);
+
+        out.println("[remove complete] '" + name + "' has been removed.");
+    }
+
+    private List<String[]> collectRemainingConnections() {
+        List<String[]> pairs = new ArrayList<>();
+        for (Map.Entry<String, Map<String, Integer>> outer : transitLatencyMap.entrySet()) {
+            for (String dst : outer.getValue().keySet()) {
+                pairs.add(new String[]{outer.getKey(), dst});
+            }
+        }
+        return pairs;
+    }
+
+    private void updateLatenciesAfterCleanup(Map<String, Integer> newLatencies) {
+        for (Map.Entry<String, Integer> entry : newLatencies.entrySet()) {
+            String[] parts = entry.getKey().split("->");
+            transitLatencyMap
+                    .computeIfAbsent(parts[0], k -> new HashMap<>())
+                    .put(parts[1], entry.getValue());
+        }
+    }
+
+    private void checkPendingRemovals() {
+        List<Building> toRemove = new ArrayList<>();
+        for (Building b : buildings) {
+            if (b.isPendingRemoval() && b.canRemoveNow()) {
+                toRemove.add(b);
+            }
+        }
+        for (Building b : toRemove) {
+            doRemoveBuilding(b);
+        }
+    }
+
+    /**
      * Builds a new runtime building from a phase-3 buildable type.
      *
      * <p>If the type has no resource cost, the building is usable immediately.
@@ -588,6 +724,7 @@ public class ProductionSimulation implements Simulation {
 
         completeReadyConstructionProjects();
         completeReadyRoadConnections();
+        checkPendingRemovals();
 
         // Phase 3: per-cycle maintenance hooks.
         for (Building b : buildings) {

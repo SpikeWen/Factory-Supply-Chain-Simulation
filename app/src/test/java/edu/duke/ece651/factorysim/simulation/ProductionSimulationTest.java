@@ -482,4 +482,157 @@ class ProductionSimulationTest {
         assertFalse(buildSim.wasLastBuildSuccessful());
         assertTrue(buildSim.getLastBuildMessage().contains("already exists"));
     }
+
+    // -----------------------------------------------------------------------
+    // disconnect
+    // -----------------------------------------------------------------------
+
+    @Test
+    void testDisconnectRemovesSourceFromTarget() {
+        ironMine.setLocation(0, 0);
+        handleFactory.setLocation(0, 3);
+        ProductionSimulation farSim = new ProductionSimulation(
+                List.of(ironMine, handleFactory), registry, out);
+        farSim.connect("M", "Ha");
+        assertTrue(handleFactory.getSources().contains(ironMine));
+
+        farSim.disconnect("M", "Ha");
+
+        assertFalse(handleFactory.getSources().contains(ironMine));
+        assertTrue(outBuf.toString().contains("[disconnect] M -> Ha"));
+    }
+
+    @Test
+    void testDisconnectCleansUpRoads() {
+        ironMine.setLocation(0, 0);
+        handleFactory.setLocation(0, 3);
+        ProductionSimulation farSim = new ProductionSimulation(
+                List.of(ironMine, handleFactory), registry, out);
+        farSim.connect("M", "Ha");
+        assertFalse(farSim.getRoads().isEmpty());
+
+        farSim.disconnect("M", "Ha");
+
+        assertTrue(farSim.getRoads().isEmpty());
+    }
+
+    @Test
+    void testDisconnectUnknownSourcePrintsError() {
+        sim.disconnect("noSuch", "Ha");
+        assertTrue(outBuf.toString().contains("not found"));
+    }
+
+    @Test
+    void testDisconnectUnknownDestinationPrintsError() {
+        sim.disconnect("M", "noSuch");
+        assertTrue(outBuf.toString().contains("not found"));
+    }
+
+    @Test
+    void testDisconnectNoConnectionPrintsError() {
+        // Create a fresh sim where FM and FH have no connection at all
+        Mine freshMine = new Mine("FM", ironRecipe);
+        freshMine.setLocation(0, 0);
+        FactoryType ft = new FactoryType("FHType", List.of("handle"));
+        Factory freshFactory = new Factory("FH", ft, List.of(), registry);
+        freshFactory.setLocation(5, 0);
+        ProductionSimulation freshSim = new ProductionSimulation(
+                List.of(freshMine, freshFactory), registry, out);
+        outBuf.reset();
+        freshSim.disconnect("FM", "FH");
+        assertTrue(outBuf.toString().contains("no connection"));
+    }
+
+    @Test
+    void testDisconnectUpdatesLatency() {
+        ironMine.setLocation(0, 0);
+        handleFactory.setLocation(0, 3);
+        ProductionSimulation farSim = new ProductionSimulation(
+                List.of(ironMine, handleFactory), registry, out);
+        farSim.connect("M", "Ha");
+        assertEquals(2, farSim.getTransitLatencyBetween("M", "Ha"));
+
+        farSim.disconnect("M", "Ha");
+
+        assertEquals(0, farSim.getTransitLatencyBetween("M", "Ha"));
+    }
+
+    // -----------------------------------------------------------------------
+    // removeBuilding
+    // -----------------------------------------------------------------------
+
+    @Test
+    void testRemoveBuildingImmediatelyWhenQueueEmpty() {
+        sim.removeBuilding("M");
+
+        assertFalse(sim.getBuildings().stream().anyMatch(b -> b.getName().equals("M")));
+        assertTrue(outBuf.toString().contains("[remove complete]"));
+    }
+
+    @Test
+    void testRemoveBuildingUnknownNamePrintsError() {
+        sim.removeBuilding("doesNotExist");
+        assertTrue(outBuf.toString().contains("not found"));
+    }
+
+    @Test
+    void testRemoveBuildingWithQueueDrainsBeforeRemoval() {
+        sim.request("iron", "M");
+        assertEquals(1, ironMine.getQueueSize());
+
+        sim.removeBuilding("M");
+
+        assertTrue(ironMine.isPendingRemoval());
+        assertTrue(outBuf.toString().contains("draining"));
+        // Building still exists while draining
+        assertTrue(sim.getBuildings().stream().anyMatch(b -> b.getName().equals("M")));
+
+        // After finishing the queued order, building gets removed automatically
+        sim.step(1);
+        assertFalse(sim.getBuildings().stream().anyMatch(b -> b.getName().equals("M")));
+        assertTrue(outBuf.toString().contains("[remove complete]"));
+    }
+
+    @Test
+    void testRemoveBuildingRejectsDuplicateRemoveRequest() {
+        sim.request("iron", "M");
+        sim.removeBuilding("M");   // enters draining
+        outBuf.reset();
+        sim.removeBuilding("M");   // should print error
+        assertTrue(outBuf.toString().contains("already pending removal"));
+    }
+
+    @Test
+    void testRemovedBuildingNoLongerAcceptsRequests() {
+        sim.removeBuilding("M");   // immediate removal (queue was empty)
+        outBuf.reset();
+        // Iron mine is gone; requesting iron should fail
+        sim.request("iron", "M");
+        assertTrue(outBuf.toString().contains("not found"));
+    }
+
+    @Test
+    void testRemoveBuildingAlsoRemovesItsConnections() {
+        ironMine.setLocation(0, 0);
+        handleFactory.setLocation(0, 3);
+        ProductionSimulation farSim = new ProductionSimulation(
+                List.of(ironMine, handleFactory), registry, out);
+        farSim.connect("M", "Ha");
+
+        farSim.removeBuilding("M");
+
+        assertFalse(handleFactory.getSources().contains(ironMine));
+        assertTrue(farSim.getRoads().isEmpty());
+    }
+
+    @Test
+    void testPendingRemovalMineRejectsNewRequests() {
+        sim.request("iron", "M"); // queue = 1
+        sim.removeBuilding("M");  // enters draining
+        outBuf.reset();
+        // processRequest is silently rejected when pending removal
+        ironMine.processRequest("iron", null, new int[]{99}, 0, 0, out);
+        // Queue size should not grow beyond 1
+        assertEquals(1, ironMine.getQueueSize());
+    }
 }
