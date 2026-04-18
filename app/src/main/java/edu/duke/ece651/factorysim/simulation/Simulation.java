@@ -20,9 +20,7 @@ public interface Simulation {
    */
   void step(int n);
 
-  /**
-   * Runs the simulation until all user requests are completed.
-   */
+//till every step is done, then print the result of the last build
   void finish();
    /**
    * Connects two buildings.
@@ -32,10 +30,10 @@ public interface Simulation {
    */
   void connect(String src, String dst);
 
-  /** Removes the connection (and cleans up unused roads) between src and dst. */
+  //Removes the connection (and cleans up unused roads) between src and dst. 
   void disconnect(String src, String dst);
 
-  /** Marks a building for removal; removes immediately if the queue is empty. */
+  //Marks a building for removal; removes immediately if the queue is empty. 
   void removeBuilding(String name);
 
   int getCurrentCycle();
