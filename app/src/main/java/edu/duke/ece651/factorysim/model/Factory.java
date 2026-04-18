@@ -89,6 +89,9 @@ public class Factory extends Building {
             throw new IllegalArgumentException(
                     "Factory '" + name + "' cannot produce '" + itemName + "'");
         }
+        if (isPendingRemoval()) {
+            return;
+        }
 
         if (verbosity >= 1 && requester != null) {
             out.println("[ingredient assignment]: " + itemName

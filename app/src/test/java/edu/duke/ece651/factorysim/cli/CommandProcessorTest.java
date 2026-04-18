@@ -22,12 +22,26 @@ class FakeSimulation implements Simulation {
   public String lastAction = "";
   public String lastSrc = "";
   public String lastDst = "";
+  public String lastDisconnectSrc = "";
+  public String lastDisconnectDst = "";
+  public String lastRemovedBuilding = "";
 
-@Override
-public void connect(String src, String dst) {
-  lastSrc = src;
-  lastDst = dst;
-}
+  @Override
+  public void connect(String src, String dst) {
+    lastSrc = src;
+    lastDst = dst;
+  }
+
+  @Override
+  public void disconnect(String src, String dst) {
+    lastDisconnectSrc = src;
+    lastDisconnectDst = dst;
+  }
+
+  @Override
+  public void removeBuilding(String name) {
+    lastRemovedBuilding = name;
+  }
 
   @Override
   public void request(String item, String buildingName) {
@@ -277,5 +291,52 @@ public void testConnectInvalid() {
     cp.execute("build M as Type");
 
     assertTrue(out.toString().contains("Invalid build command"));
+  }
+
+  @Test
+  public void testDisconnectValid() {
+    FakeSimulation sim = new FakeSimulation();
+    CommandProcessor cp = new CommandProcessor(sim);
+
+    cp.execute("disconnect 'A' from 'B'");
+
+    assertEquals("A", sim.lastDisconnectSrc);
+    assertEquals("B", sim.lastDisconnectDst);
+  }
+
+  @Test
+  public void testDisconnectInvalid() {
+    FakeSimulation sim = new FakeSimulation();
+    CommandProcessor cp = new CommandProcessor(sim);
+
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    System.setOut(new PrintStream(out));
+
+    cp.execute("disconnect A B");
+
+    assertTrue(out.toString().contains("Invalid disconnect command"));
+  }
+
+  @Test
+  public void testRemoveValid() {
+    FakeSimulation sim = new FakeSimulation();
+    CommandProcessor cp = new CommandProcessor(sim);
+
+    cp.execute("remove 'myFactory'");
+
+    assertEquals("myFactory", sim.lastRemovedBuilding);
+  }
+
+  @Test
+  public void testRemoveInvalid() {
+    FakeSimulation sim = new FakeSimulation();
+    CommandProcessor cp = new CommandProcessor(sim);
+
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    System.setOut(new PrintStream(out));
+
+    cp.execute("remove");
+
+    assertTrue(out.toString().contains("Invalid remove command"));
   }
 }

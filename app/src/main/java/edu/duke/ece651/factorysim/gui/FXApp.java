@@ -52,6 +52,9 @@ public class FXApp extends Application {
 
     private ComboBox<String> srcBox = new ComboBox<>();
     private ComboBox<String> dstBox = new ComboBox<>();
+    private ComboBox<String> disconnectSrcBox = new ComboBox<>();
+    private ComboBox<String> disconnectDstBox = new ComboBox<>();
+    private ComboBox<String> removeBox = new ComboBox<>();
     private ComboBox<String> requestBox = new ComboBox<>();
     private ComboBox<String> buildTypeBox = new ComboBox<>();
 
@@ -191,6 +194,22 @@ public class FXApp extends Application {
             handleConnectAction(srcBox.getValue(), dstBox.getValue());
         });
 
+        // ===== Disconnect =====
+        Button disconnectBtn = new Button("Disconnect");
+        disconnectBtn.setCursor(Cursor.HAND);
+
+        disconnectBtn.setOnAction(e -> {
+            handleDisconnectAction(disconnectSrcBox.getValue(), disconnectDstBox.getValue());
+        });
+
+        // ===== Remove Building =====
+        Button removeBtn = new Button("Remove Building");
+        removeBtn.setCursor(Cursor.HAND);
+
+        removeBtn.setOnAction(e -> {
+            handleRemoveAction(removeBox.getValue());
+        });
+
         // ===== Verbosity =====
         HBox verboseBox = new HBox(5);
         Button v0 = new Button("0");
@@ -202,6 +221,9 @@ public class FXApp extends Application {
 
         srcBox.setCursor(Cursor.HAND);
         dstBox.setCursor(Cursor.HAND);
+        disconnectSrcBox.setCursor(Cursor.HAND);
+        disconnectDstBox.setCursor(Cursor.HAND);
+        removeBox.setCursor(Cursor.HAND);
         requestBox.setCursor(Cursor.HAND);
         buildTypeBox.setCursor(Cursor.HAND);
 
@@ -229,6 +251,10 @@ public class FXApp extends Application {
                 buildNameField, buildTypeBox, buildLocationBox, buildBtn,
                 new Label("Connect"),
                 srcBox, dstBox, connectBtn,
+                new Label("Disconnect"),
+                disconnectSrcBox, disconnectDstBox, disconnectBtn,
+                new Label("Remove Building"),
+                removeBox, removeBtn,
                 new Label("Verbosity"),
                 verboseBox
         );
@@ -273,11 +299,17 @@ public class FXApp extends Application {
     private void initDropdowns() {
         srcBox.getItems().clear();
         dstBox.getItems().clear();
+        disconnectSrcBox.getItems().clear();
+        disconnectDstBox.getItems().clear();
+        removeBox.getItems().clear();
         requestBox.getItems().clear();
         buildTypeBox.getItems().clear();
         for (Building b : controller.getBuildings()) {
             srcBox.getItems().add(b.getName());
             dstBox.getItems().add(b.getName());
+            disconnectSrcBox.getItems().add(b.getName());
+            disconnectDstBox.getItems().add(b.getName());
+            removeBox.getItems().add(b.getName());
             requestBox.getItems().add(b.getName());
         }
         for (BuildableBuildingType type : controller.getBuildableBuildingTypes()) {
@@ -491,6 +523,28 @@ public class FXApp extends Application {
                 + " requires " + latency + " cycle(s)");
         setStatus("Connected " + src + " -> " + dst
                 + " (transit latency: " + latency + " cycle(s))");
+    }
+
+    private void handleDisconnectAction(String src, String dst) {
+        if (src == null || dst == null || src.equals(dst)) {
+            setStatus("Choose two different buildings to disconnect");
+            return;
+        }
+        controller.disconnect(src, dst);
+        redrawConnections();
+        setStatus("Disconnected " + src + " -> " + dst);
+        setTransportStatus("Transport: " + src + " -> " + dst + " disconnected");
+    }
+
+    private void handleRemoveAction(String name) {
+        if (name == null) {
+            setStatus("Select a building to remove");
+            return;
+        }
+        controller.removeBuilding(name);
+        initDropdowns();
+        redrawConnections();
+        setStatus("Remove requested for '" + name + "'");
     }
 
     private void addConnection(String src, String dst) {
@@ -1053,6 +1107,15 @@ public class FXApp extends Application {
         }
         if (trimmed.startsWith("[connect]")) {
             return "Transport: " + trimmed.substring("[connect]".length()).trim();
+        }
+        if (trimmed.startsWith("[disconnect]")) {
+            return "Transport: " + trimmed.substring("[disconnect]".length()).trim() + " disconnected";
+        }
+        if (trimmed.startsWith("[remove complete]")) {
+            return "Transport: " + trimmed.substring("[remove complete]".length()).trim() + " removed";
+        }
+        if (trimmed.startsWith("[remove]")) {
+            return "Transport: " + trimmed.substring("[remove]".length()).trim();
         }
         if (trimmed.startsWith("[in transit]")) {
             return "Transport: item in transit";

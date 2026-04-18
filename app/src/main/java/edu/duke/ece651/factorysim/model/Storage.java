@@ -153,6 +153,20 @@ public class Storage extends Building {
      * Requests ship next cycle from stock; otherwise they queue and trigger
      * a source request.
      */
+    /**
+     * {@inheritDoc}
+     *
+     * <p>Storage pending removal does not accept requests for new items to store,
+     * but still fulfils requests to retrieve items already in stock.
+     */
+    @Override
+    public boolean canRemoveNow() {
+        return orderQueue.isEmpty()
+                && stockCount == 0
+                && arrivalsByCycle.isEmpty()
+                && outstandingSourceRequests == 0;
+    }
+
     @Override
     public void processRequest(String itemName, Building requester,
             int[] counter, int cycleNum,
@@ -160,6 +174,9 @@ public class Storage extends Building {
         if (!canProduce(itemName)) {
             throw new IllegalArgumentException(
                     "Storage '" + name + "' cannot provide '" + itemName + "'");
+        }
+        if (isPendingRemoval() && stockCount == 0 && arrivalsByCycle.isEmpty()) {
+            return;
         }
 
         if (verbosity >= 1 && requester != null) {
@@ -273,6 +290,9 @@ public class Storage extends Building {
     public void performCycleMaintenance(int[] counter, int cycleNum,
             int verbosity, PrintStream out) {
         if (isUnderConstruction()) {
+            return;
+        }
+        if (isPendingRemoval()) {
             return;
         }
         if (sources.isEmpty()) {

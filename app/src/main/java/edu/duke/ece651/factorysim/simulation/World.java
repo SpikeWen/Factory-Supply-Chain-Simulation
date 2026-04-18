@@ -6,9 +6,14 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
+import java.util.Queue;
+import java.util.Set;
 
 /**
  * 2-D grid of buildings and road tiles.
@@ -220,5 +225,122 @@ public class World {
     /** Returns the current road tiles in the world. */
     public Collection<Road> getRoads() {
         return Collections.unmodifiableCollection(roads.values());
+    }
+
+    // -----------------------------------------------------------------------
+    // Disconnect support (complex removal)
+    // -----------------------------------------------------------------------
+
+    /**
+     * Removes a building from the grid (used when a building is demolished).
+     */
+    public void removeBuildingFromGrid(String name) {
+        int[] pos = buildingPositions.get(name);
+        if (pos != null) {
+            grid.remove(key(pos[0], pos[1]));
+            buildingPositions.remove(name);
+        }
+    }
+
+    /**
+     * Complex road cleanup after a connection is removed.
+     *
+     * <p>For every pair in {@code remainingPairs}, finds the shortest path through
+     * the existing road network (following directed exits). Marks all intermediate
+     * road tiles used by those paths. Deletes any road tile that was not marked.
+     *
+     * @param remainingPairs list of [srcName, dstName] pairs still active
+     * @return map from "srcName->dstName" to the recomputed transit latency
+     */
+    public Map<String, Integer> cleanupUnusedRoads(List<String[]> remainingPairs) {
+        Set<String> usedRoads = new HashSet<>();
+        Map<String, Integer> newLatencies = new HashMap<>();
+
+        for (String[] pair : remainingPairs) {
+            int[] sp = buildingPositions.get(pair[0]);
+            int[] dp = buildingPositions.get(pair[1]);
+            if (sp == null || dp == null) continue;
+
+            List<int[]> path = findPathOnExistingRoads(sp[0], sp[1], dp[0], dp[1]);
+            if (path != null) {
+                for (int i = 1; i < path.size() - 1; i++) {
+                    usedRoads.add(key(path.get(i)[0], path.get(i)[1]));
+                }
+                newLatencies.put(pair[0] + "->" + pair[1], Math.max(0, path.size() - 2));
+            }
+        }
+
+        Iterator<Map.Entry<String, Road>> it = roads.entrySet().iterator();
+        while (it.hasNext()) {
+            Map.Entry<String, Road> entry = it.next();
+            if (!usedRoads.contains(entry.getKey())) {
+                grid.remove(entry.getKey());
+                it.remove();
+            }
+        }
+
+        return newLatencies;
+    }
+
+    /**
+     * BFS on existing road tiles following directed exits.
+     * From a building cell (no Road object) any adjacent road or the destination is reachable.
+     * From a road tile only cells reachable via stored directed exits are considered.
+     */
+    private List<int[]> findPathOnExistingRoads(int srcX, int srcY, int dstX, int dstY) {
+        String startKey = key(srcX, srcY);
+        String endKey   = key(dstX, dstY);
+
+        if (startKey.equals(endKey)) {
+            List<int[]> p = new ArrayList<>();
+            p.add(new int[]{srcX, srcY});
+            return p;
+        }
+
+        Map<String, String> parentMap = new HashMap<>();
+        Queue<String> queue = new LinkedList<>();
+        queue.add(startKey);
+        parentMap.put(startKey, null);
+
+        int[][] dirs = {{0, 1}, {0, -1}, {1, 0}, {-1, 0}};
+
+        while (!queue.isEmpty()) {
+            String currKey = queue.poll();
+            if (currKey.equals(endKey)) {
+                return reconstructPath(parentMap, startKey, endKey);
+            }
+
+            String[] parts = currKey.split(",");
+            int cx = Integer.parseInt(parts[0]);
+            int cy = Integer.parseInt(parts[1]);
+            Road currRoad = roads.get(currKey);
+
+            for (int[] dir : dirs) {
+                int nx = cx + dir[0];
+                int ny = cy + dir[1];
+                String nKey = key(nx, ny);
+
+                if (parentMap.containsKey(nKey)) continue;
+
+                boolean isDestination = nKey.equals(endKey);
+                boolean isRoad = roads.containsKey(nKey);
+
+                if (currRoad != null) {
+                    // Follow directed exits from road tiles
+                    if (currRoad.hasExitTo(nx, ny) && (isRoad || isDestination)) {
+                        parentMap.put(nKey, currKey);
+                        queue.add(nKey);
+                    }
+                } else {
+                    // From a building cell: can step onto any adjacent road or the destination
+                    if (isRoad || isDestination) {
+                        parentMap.put(nKey, currKey);
+                        queue.add(nKey);
+                    }
+                }
+            }
+        }
+
+        return null;
     }
 }

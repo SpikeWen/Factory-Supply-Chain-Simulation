@@ -4,7 +4,10 @@ import edu.duke.ece651.factorysim.model.Road;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -97,5 +100,94 @@ class WorldTest {
         assertEquals(2, roads.size());
         assertTrue(roads.stream().anyMatch(r -> r.getX() == 0 && r.getY() == 1));
         assertTrue(roads.stream().anyMatch(r -> r.getX() == 0 && r.getY() == 2));
+    }
+
+    /** Builds a single-element list containing one [src, dst] String pair. */
+    private List<String[]> pairList(String src, String dst) {
+        List<String[]> list = new ArrayList<>();
+        list.add(new String[]{src, dst});
+        return list;
+    }
+
+    // -----------------------------------------------------------------------
+    // removeBuildingFromGrid
+    // -----------------------------------------------------------------------
+
+    @Test
+    void testRemoveBuildingFromGridClearsPosition() {
+        world.placeBuilding(5, 5, "X");
+        assertNotNull(world.getBuildingPosition("X"));
+
+        world.removeBuildingFromGrid("X");
+
+        assertNull(world.getBuildingPosition("X"));
+        // Cell is now free, so placing a building there should succeed
+        world.placeBuilding(5, 5, "Y");
+        assertNotNull(world.getBuildingPosition("Y"));
+    }
+
+    @Test
+    void testRemoveBuildingFromGridUnknownNameNoOp() {
+        assertDoesNotThrow(() -> world.removeBuildingFromGrid("nonexistent"));
+    }
+
+    // -----------------------------------------------------------------------
+    // cleanupUnusedRoads
+    // -----------------------------------------------------------------------
+
+    @Test
+    void testCleanupRemovesRoadNotNeededByAnyConnection() {
+        // A──(0,1)──(0,2)──B   and   A──(0,1)──(0,2)──(0,3)──(0,4)──C
+        // After removing connection A→C, only (0,1)and (0,2) should remain.
+        world.placeBuilding(0, 0, "A");
+        world.placeBuilding(0, 3, "B");
+        world.placeBuilding(0, 6, "C");
+        world.addConnection(0, 0, 0, 3); // A→B, creates (0,1),(0,2)
+        world.addConnection(0, 0, 0, 6); // A→C, reuses (0,1),(0,2), adds (0,3),(0,4),(0,5)
+
+        // Remaining: only A→B
+        Map<String, Integer> latencies =
+                world.cleanupUnusedRoads(pairList("A", "B"));
+
+        Collection<Road> roads = world.getRoads();
+        assertEquals(2, roads.size());
+        assertTrue(roads.stream().anyMatch(r -> r.getX() == 0 && r.getY() == 1));
+        assertTrue(roads.stream().anyMatch(r -> r.getX() == 0 && r.getY() == 2));
+        assertEquals(2, latencies.get("A->B"));
+    }
+
+    @Test
+    void testCleanupKeepsAllRoadsWhenAllConnectionsRemain() {
+        world.placeBuilding(0, 0, "A");
+        world.placeBuilding(0, 3, "B");
+        world.addConnection(0, 0, 0, 3);
+
+        int roadsBefore = world.getRoads().size();
+        world.cleanupUnusedRoads(pairList("A", "B"));
+
+        assertEquals(roadsBefore, world.getRoads().size());
+    }
+
+    @Test
+    void testCleanupRemovesAllRoadsWhenNoConnectionsRemain() {
+        world.placeBuilding(0, 0, "A");
+        world.placeBuilding(0, 3, "B");
+        world.addConnection(0, 0, 0, 3);
+
+        world.cleanupUnusedRoads(List.of());
+
+        assertTrue(world.getRoads().isEmpty());
+    }
+
+    @Test
+    void testCleanupReturnsCorrectLatencyForRemainingConnection() {
+        world.placeBuilding(0, 0, "A");
+        world.placeBuilding(0, 5, "B");
+        world.addConnection(0, 0, 0, 5); // latency = 4
+
+        Map<String, Integer> result =
+                world.cleanupUnusedRoads(pairList("A", "B"));
+
+        assertEquals(4, result.get("A->B"));
     }
 }

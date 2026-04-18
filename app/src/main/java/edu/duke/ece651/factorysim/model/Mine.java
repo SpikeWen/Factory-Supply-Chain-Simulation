@@ -68,6 +68,9 @@ public class Mine extends Building {
             throw new IllegalArgumentException(
                     "Mine '" + name + "' cannot produce '" + itemName + "'");
         }
+        if (isPendingRemoval()) {
+            return;
+        }
 
         if (verbosity >= 1 && requester != null) {
             out.println("[ingredient assignment]: " + itemName
