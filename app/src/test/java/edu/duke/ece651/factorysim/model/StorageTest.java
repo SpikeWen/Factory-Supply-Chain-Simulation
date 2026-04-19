@@ -269,4 +269,40 @@ class StorageTest {
                 () -> storage.receiveItem("gear", 1, 0));
         assertEquals("Storage 'Bolt Storage' cannot receive 'gear'", exception.getMessage());
     }
+//for coverage
+    @Test
+    void testCanRemoveNowFalseWhenQueueNotEmpty() {
+        // Lines 162-164: canRemoveNow() returns false when orderQueue is not empty
+        int[] counter = { 0 };
+        storage.processRequest("bolt", requester, counter, 0, 0, out);
+        storage.markPendingRemoval();
+        assertFalse(storage.canRemoveNow());
+    }
+
+    @Test
+    void testCanRemoveNowTrueWhenAllConditionsMet() {
+        // Lines 162-164: canRemoveNow() returns true when queue empty, no stock,
+        //                no in-flight arrivals, no outstanding source requests
+        storage.markPendingRemoval();
+        assertTrue(storage.canRemoveNow());
+    }
+
+    @Test
+    void testPerformCycleMaintenanceNoOpWhenPendingRemoval() {
+        // Lines 295-296: isPendingRemoval() → early return, no source requests sent
+        storage.markPendingRemoval();
+        int[] counter = { 0 };
+        storage.performCycleMaintenance(counter, 1, 0, out);
+        assertEquals(0, boltMine.getQueueSize()); // no new orders sent to mine
+    }
+
+    @Test
+    void testProcessRequestRejectedWhenDrainingAndStockEmpty() {
+        // Lines 178-179: isPendingRemoval() && stockCount==0 && arrivals empty → return early
+        storage.markPendingRemoval();
+        int[] counter = { 0 };
+        int sizeBefore = storage.getQueueSize();
+        storage.processRequest("bolt", requester, counter, 0, 0, out);
+        assertEquals(sizeBefore, storage.getQueueSize());
+    }
 }

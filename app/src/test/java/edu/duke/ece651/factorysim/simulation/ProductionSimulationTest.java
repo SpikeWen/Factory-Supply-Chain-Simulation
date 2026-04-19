@@ -483,10 +483,7 @@ class ProductionSimulationTest {
         assertTrue(buildSim.getLastBuildMessage().contains("already exists"));
     }
 
-    // -----------------------------------------------------------------------
-    // disconnect
-    // -----------------------------------------------------------------------
-
+//disconnect 
     @Test
     void testDisconnectRemovesSourceFromTarget() {
         ironMine.setLocation(0, 0);
@@ -557,10 +554,7 @@ class ProductionSimulationTest {
         assertEquals(0, farSim.getTransitLatencyBetween("M", "Ha"));
     }
 
-    // -----------------------------------------------------------------------
-    // removeBuilding
-    // -----------------------------------------------------------------------
-
+//remove building
     @Test
     void testRemoveBuildingImmediatelyWhenQueueEmpty() {
         sim.removeBuilding("M");
@@ -634,5 +628,158 @@ class ProductionSimulationTest {
         ironMine.processRequest("iron", null, new int[]{99}, 0, 0, out);
         // Queue size should not grow beyond 1
         assertEquals(1, ironMine.getQueueSize());
+    }
+
+//for coverage
+    @Test
+    void testConnectDuplicatePendingPrintsError() {
+        // Lines 234-239, 614-616: isRoadConnectionPending returns true on 2nd connect
+        ironMine.setLocation(0, 0);
+        Factory target = new Factory("Ha2",
+                new FactoryType("HType", List.of("handle")),
+                List.of(), registry);
+        target.setLocation(0, 3);
+        ProductionSimulation roadSim = new ProductionSimulation(
+                List.of(ironMine, target), registry, List.of(),
+                List.of(new CostItem("iron", 1)), out);
+
+        roadSim.connect("M", "Ha2"); // creates PendingRoadConnection
+        assertTrue(roadSim.wasLastConnectSuccessful());
+
+        outBuf.reset();
+        roadSim.connect("M", "Ha2"); // second connect for same pair → lines 234-239
+        assertFalse(roadSim.wasLastConnectSuccessful());
+        assertTrue(roadSim.getLastConnectMessage().contains("already under construction"));
+    }
+
+    @Test
+    void testDisconnectOneOfTwoConnectionsLeavesOtherIntact() {
+        // Lines 311, 389-390, 398-399: disconnect one of two connections
+        ironMine.setLocation(0, 0);
+        handleFactory.setLocation(0, 3);
+        FactoryType ft2 = new FactoryType("HType2", List.of("handle"));
+        Factory factory2 = new Factory("Ha2", ft2, List.of(), registry);
+        factory2.setLocation(3, 0);
+
+        ProductionSimulation farSim = new ProductionSimulation(
+                List.of(ironMine, handleFactory, factory2), registry, out);
+        farSim.connect("M", "Ha");
+        farSim.connect("M", "Ha2");
+
+        farSim.disconnect("M", "Ha");
+
+        // Ha2 connection should still be alive
+        assertEquals(2, farSim.getTransitLatencyBetween("M", "Ha2"));
+    }
+
+    @Test
+    void testRemoveBuildingThatIsDestinationCleansLatencyMap() {
+        // Line 371: map.remove(name) in doRemoveBuilding iterates all dst maps
+        ironMine.setLocation(0, 0);
+        handleFactory.setLocation(0, 3);
+        ProductionSimulation farSim = new ProductionSimulation(
+                List.of(ironMine, handleFactory), registry, out);
+        farSim.connect("M", "Ha");
+        assertEquals(2, farSim.getTransitLatencyBetween("M", "Ha"));
+
+        farSim.removeBuilding("Ha"); // Ha is a destination → line 371 removes it
+
+        assertEquals(0, farSim.getTransitLatencyBetween("M", "Ha"));
+        assertFalse(farSim.getBuildings().stream().anyMatch(b -> b.getName().equals("Ha")));
+        assertTrue(farSim.getRoads().isEmpty());
+    }
+
+    @Test
+    void testBuildBuildingWithCostFailsWhenResourceNotObtainable() {
+        // Lines 441-444: construction cost not obtainable
+        BuildableBuildingType factoryType = new BuildableBuildingType(
+                "HandleFactoryType", "factory", List.of("handle"),
+                null, null, null, null, List.of(new CostItem("wood", 1)));
+        ProductionSimulation buildSim = new ProductionSimulation(
+                List.of(ironMine), registry, List.of(factoryType), List.of(), out);
+
+        buildSim.buildBuilding("Ha2", "HandleFactoryType", 5, 5);
+
+        assertFalse(buildSim.wasLastBuildSuccessful());
+        assertTrue(buildSim.getLastBuildMessage().contains("not currently obtainable"));
+    }
+
+    @Test
+    void testCompleteRoadConnectionFailsWhenPathBlocked() {
+        // Line 575: catch block when activateConnection throws IllegalStateException
+        ironMine.setLocation(0, 0);
+        Factory target = new Factory("Tgt",
+                new FactoryType("HType", List.of("handle")),
+                List.of(), registry);
+        target.setLocation(4, 0);
+
+        BuildableBuildingType wallType = new BuildableBuildingType(
+                "WallType", "mine", List.of(), "iron",
+                null, null, null, List.of());
+
+        ProductionSimulation roadSim = new ProductionSimulation(
+                List.of(ironMine, target), registry,
+                List.of(wallType),
+                List.of(new CostItem("iron", 1)), out);
+
+        // Start road connection (cost = 3 iron for 3 new tiles)
+        roadSim.connect("M", "Tgt");
+        assertTrue(roadSim.wasLastConnectSuccessful());
+
+        // Surround Tgt at (4,0) on all 4 sides so path becomes impossible
+        roadSim.buildBuilding("W1", "WallType", 3, 0);
+        roadSim.buildBuilding("W2", "WallType", 5, 0);
+        roadSim.buildBuilding("W3", "WallType", 4, 1);
+        roadSim.buildBuilding("W4", "WallType", 4, -1);
+
+        outBuf.reset();
+        roadSim.step(3); // 3 iron delivered; completeReadyRoadConnections fires, fails
+
+        assertTrue(outBuf.toString().contains("Error: cannot complete connection"));
+    }
+
+    @Test
+    void testIsRoadConnectionPendingFalseBranchWhenDstDoesNotMatch() {
+        // Line 614: the && condition evaluates to false when src matches but dst differs
+        ironMine.setLocation(0, 0);
+        Factory ha2 = new Factory("Ha2", new FactoryType("HType", List.of("handle")),
+                List.of(), registry);
+        ha2.setLocation(0, 3);
+        Factory ha3 = new Factory("Ha3", new FactoryType("HType", List.of("handle")),
+                List.of(), registry);
+        ha3.setLocation(3, 0);
+
+        ProductionSimulation roadSim = new ProductionSimulation(
+                List.of(ironMine, ha2, ha3), registry, List.of(),
+                List.of(new CostItem("iron", 1)), out);
+
+        roadSim.connect("M", "Ha2"); // creates pending connection for M→Ha2
+        assertTrue(roadSim.wasLastConnectSuccessful());
+
+        // connect M→Ha3: isRoadConnectionPending("M","Ha3") iterates over M→Ha2 entry,
+        // src matches but dst "Ha2" != "Ha3" → condition false (line 614 false branch)
+        roadSim.connect("M", "Ha3");
+        assertTrue(roadSim.wasLastConnectSuccessful());
+    }
+
+    @Test
+    void testGetBuildableBuildingTypesAndRoadCost() {
+        // Lines 779-784: getBuildableBuildingTypes() and getRoadCost() getters
+        BuildableBuildingType mineType = new BuildableBuildingType(
+                "IronMineType", "mine", List.of(), "iron",
+                null, null, null, List.of());
+        ProductionSimulation buildSim = new ProductionSimulation(
+                List.of(ironMine), registry,
+                List.of(mineType),
+                List.of(new CostItem("iron", 2)), out);
+
+        List<BuildableBuildingType> types = buildSim.getBuildableBuildingTypes();
+        assertEquals(1, types.size());
+        assertEquals("IronMineType", types.get(0).getName());
+
+        List<CostItem> cost = buildSim.getRoadCost();
+        assertEquals(1, cost.size());
+        assertEquals("iron", cost.get(0).getItem());
+        assertEquals(2, cost.get(0).getCount());
     }
 }
