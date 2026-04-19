@@ -85,58 +85,6 @@ public class BuildingTest {
     assertTrue(out.contains("is not ready, waiting on {iron}"));
   }
 
-//for coverage
-  @Test
-  public void testGetConstructionCostReturnsUnmodifiableView() {
-      // Lines 164-165: getConstructionCost()
-      Recipe r = new Recipe("iron", Map.of(), 1);
-      Mine mine = new Mine("M", r);
-      mine.markUnderConstruction(Map.of("iron", 2));
-      Map<String, Integer> cost = mine.getConstructionCost();
-      assertEquals(2, cost.get("iron"));
-      assertThrows(UnsupportedOperationException.class, () -> cost.put("wood", 1));
-  }
-
-  @Test
-  public void testConsumeItemsExactlyDepletesToZero() {
-      // Line 185: remaining <= 0 → storage.remove(item)
-      Recipe r = new Recipe("iron", Map.of(), 1);
-      Mine mine = new Mine("M", r);
-      mine.receiveItem("iron", 2);
-      mine.consumeItems(Map.of("iron", 2)); // remaining = 0
-      assertFalse(mine.hasItems(Map.of("iron", 1)));
-  }
-
-  @Test
-  public void testConsumeItemsWithPositiveRemainder() {
-      // Line 188: remaining > 0 → storage.put(item, remaining)
-      Recipe r = new Recipe("iron", Map.of(), 1);
-      Mine mine = new Mine("M", r);
-      mine.receiveItem("iron", 3);
-      mine.consumeItems(Map.of("iron", 1)); // remaining = 2
-      assertTrue(mine.hasItems(Map.of("iron", 2)));
-  }
-
-  @Test
-  public void testCompleteConstructionNoOpWhenNotUnderConstruction() {
-      // Lines 194-195: !underConstruction → early return
-      Recipe r = new Recipe("iron", Map.of(), 1);
-      Mine mine = new Mine("M", r);
-      mine.completeConstruction(); // not under construction → no-op
-      assertFalse(mine.isUnderConstruction());
-  }
-
-  @Test
-  public void testCompleteConstructionNoOpWhenMaterialsMissing() {
-      // Lines 194-195: underConstruction but !hasConstructionMaterials → early return
-      Recipe r = new Recipe("iron", Map.of(), 1);
-      Mine mine = new Mine("M", r);
-      mine.markUnderConstruction(Map.of("iron", 1)); // needs 1 iron
-      // No iron received → hasConstructionMaterials() = false
-      mine.completeConstruction();
-      assertTrue(mine.isUnderConstruction()); // still under construction
-  }
-
   @Test
   public void testTryStartWorkVerbosity2MultiMissing() {
     Recipe mr1 = new Recipe("iron", Map.of(), 1);
@@ -158,6 +106,118 @@ public class BuildingTest {
     factory.tryStartWork(0, 2, ps);
     String out = buf.toString();
     assertTrue(out.contains("2x iron, wood"));
+  }
+
+  @Test
+  public void testGetConstructionCostReturnsUnmodifiableView() {
+    Recipe r = new Recipe("iron", Map.of(), 1);
+    Mine mine = new Mine("M", r);
+    mine.markUnderConstruction(Map.of("iron", 2));
+
+    Map<String, Integer> cost = mine.getConstructionCost();
+
+    assertEquals(2, cost.get("iron"));
+    assertThrows(UnsupportedOperationException.class, () -> cost.put("wood", 1));
+  }
+
+  @Test
+  public void testConsumeItemsExactlyDepletesToZero() {
+    Recipe r = new Recipe("iron", Map.of(), 1);
+    Mine mine = new Mine("M", r);
+    mine.receiveItem("iron", 2);
+
+    mine.consumeItems(Map.of("iron", 2));
+
+    assertFalse(mine.hasItems(Map.of("iron", 1)));
+  }
+
+  @Test
+  public void testConsumeItemsWithPositiveRemainder() {
+    Recipe r = new Recipe("iron", Map.of(), 1);
+    Mine mine = new Mine("M", r);
+    mine.receiveItem("iron", 3);
+
+    mine.consumeItems(Map.of("iron", 1));
+
+    assertTrue(mine.hasItems(Map.of("iron", 2)));
+  }
+
+  @Test
+  public void testCompleteConstructionNoOpWhenNotUnderConstruction() {
+    Recipe r = new Recipe("iron", Map.of(), 1);
+    Mine mine = new Mine("M", r);
+
+    mine.completeConstruction();
+
+    assertFalse(mine.isUnderConstruction());
+  }
+
+  @Test
+  public void testCompleteConstructionNoOpWhenMaterialsMissing() {
+    Recipe r = new Recipe("iron", Map.of(), 1);
+    Mine mine = new Mine("M", r);
+    mine.markUnderConstruction(Map.of("iron", 1));
+
+    mine.completeConstruction();
+
+    assertTrue(mine.isUnderConstruction());
+  }
+
+  @Test
+  public void testReadyPolicyStartsOldestReadyOrder() {
+    Map<String, Integer> slowIngredients = new HashMap<>();
+    slowIngredients.put("iron", 1);
+    Map<String, Integer> fastIngredients = new HashMap<>();
+    fastIngredients.put("wood", 1);
+
+    Recipe slowRecipe = new Recipe("slow", slowIngredients, 10);
+    Recipe fastRecipe = new Recipe("fast", fastIngredients, 2);
+    Map<String, Recipe> registry = new HashMap<>();
+    registry.put("slow", slowRecipe);
+    registry.put("fast", fastRecipe);
+
+    Factory factory = new Factory("F",
+            new FactoryType("T", List.of("slow", "fast")),
+            List.of(),
+            registry);
+    factory.orderQueue.add(new Order(0, "slow", null, slowIngredients, 10));
+    factory.orderQueue.add(new Order(1, "fast", null, fastIngredients, 2));
+    factory.receiveItem("wood", 1);
+    factory.setExplicitRequestPolicy(RequestPolicy.READY);
+
+    ByteArrayOutputStream buf = new ByteArrayOutputStream();
+    PrintStream ps = new PrintStream(buf);
+    factory.tryStartWork(7, 2, ps);
+
+    assertEquals("fast", factory.currentWork.getItemName());
+    assertTrue(buf.toString().contains("[recipe selection]: F has ready on cycle 7"));
+    assertTrue(buf.toString().contains("Selecting 1"));
+  }
+
+  @Test
+  public void testSjfPolicyStartsShortestReadyOrder() {
+    Map<String, Integer> noIngredients = new HashMap<>();
+    Recipe slowRecipe = new Recipe("slow", noIngredients, 10);
+    Recipe fastRecipe = new Recipe("fast", noIngredients, 2);
+    Map<String, Recipe> registry = new HashMap<>();
+    registry.put("slow", slowRecipe);
+    registry.put("fast", fastRecipe);
+
+    Factory factory = new Factory("F",
+            new FactoryType("T", List.of("slow", "fast")),
+            List.of(),
+            registry);
+    factory.orderQueue.add(new Order(0, "slow", null, noIngredients, 10));
+    factory.orderQueue.add(new Order(1, "fast", null, noIngredients, 2));
+    factory.setExplicitRequestPolicy(RequestPolicy.SJF);
+
+    ByteArrayOutputStream buf = new ByteArrayOutputStream();
+    PrintStream ps = new PrintStream(buf);
+    factory.tryStartWork(9, 2, ps);
+
+    assertEquals("fast", factory.currentWork.getItemName());
+    assertTrue(buf.toString().contains("[recipe selection]: F has sjf on cycle 9"));
+    assertTrue(buf.toString().contains("Selecting 1"));
   }
 
 }

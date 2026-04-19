@@ -109,7 +109,10 @@ class WorldTest {
         return list;
     }
 
-//remove from building from the grid
+    // -----------------------------------------------------------------------
+    // removeBuildingFromGrid
+    // -----------------------------------------------------------------------
+
     @Test
     void testRemoveBuildingFromGridClearsPosition() {
         world.placeBuilding(5, 5, "X");
@@ -128,7 +131,10 @@ class WorldTest {
         assertDoesNotThrow(() -> world.removeBuildingFromGrid("nonexistent"));
     }
 
-//clean used roads
+    // -----------------------------------------------------------------------
+    // cleanupUnusedRoads
+    // -----------------------------------------------------------------------
+
     @Test
     void testCleanupRemovesRoadNotNeededByAnyConnection() {
         // A──(0,1)──(0,2)──B   and   A──(0,1)──(0,2)──(0,3)──(0,4)──C
@@ -185,33 +191,33 @@ class WorldTest {
         assertEquals(4, result.get("A->B"));
     }
 
-//for coverage
     @Test
     void testCleanupWithUnknownBuildingNameSkipsPair() {
-        // Line 262: sp == null → continue (building not in grid)
         world.placeBuilding(0, 0, "A");
-        // "Ghost" was never placed in the world
+
         Map<String, Integer> latencies = world.cleanupUnusedRoads(pairList("A", "Ghost"));
+
         assertFalse(latencies.containsKey("A->Ghost"));
     }
 
     @Test
     void testCleanupNonAdjacentBuildingsWithNoRoadsReturnsNoLatency() {
-        // Lines 265 (path==null), 307 (while loop entered), 344 (return null)
         world.placeBuilding(0, 0, "A");
         world.placeBuilding(5, 5, "B");
-        // No addConnection → no road tiles between A and B
+
         Map<String, Integer> latencies = world.cleanupUnusedRoads(pairList("A", "B"));
+
         assertFalse(latencies.containsKey("A->B"));
         assertTrue(world.getRoads().isEmpty());
     }
 
     @Test
     void testCleanupSamePositionPairReturnsZeroLatency() {
-        // Lines 294-297: startKey.equals(endKey) early return in findPathOnExistingRoads
         world.placeBuilding(2, 3, "A");
-        world.placeBuilding(2, 3, "B"); // same cell
+        world.placeBuilding(2, 3, "B");
+
         Map<String, Integer> latencies = world.cleanupUnusedRoads(pairList("A", "B"));
+
         assertEquals(0, latencies.get("A->B"));
     }
 }

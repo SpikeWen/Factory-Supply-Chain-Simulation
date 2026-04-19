@@ -10,12 +10,18 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Scanner;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
+import edu.duke.ece651.factorysim.model.Factory;
+import edu.duke.ece651.factorysim.model.FactoryType;
+import edu.duke.ece651.factorysim.model.Mine;
+import edu.duke.ece651.factorysim.model.RequestPolicy;
 import edu.duke.ece651.factorysim.simulation.ProductionSimulation;
 import edu.duke.ece651.factorysim.simulation.Simulation;
 import edu.duke.ece651.factorysim.model.BuildableBuildingType;
 import edu.duke.ece651.factorysim.model.Recipe;
+import edu.duke.ece651.factorysim.model.SourcePolicy;
 
 class FakeSimulation implements Simulation {
 
@@ -26,11 +32,11 @@ class FakeSimulation implements Simulation {
   public String lastDisconnectDst = "";
   public String lastRemovedBuilding = "";
 
-  @Override
-  public void connect(String src, String dst) {
-    lastSrc = src;
-    lastDst = dst;
-  }
+@Override
+public void connect(String src, String dst) {
+  lastSrc = src;
+  lastDst = dst;
+}
 
   @Override
   public void disconnect(String src, String dst) {
@@ -66,6 +72,13 @@ class FakeSimulation implements Simulation {
 }
 
 public class CommandProcessorTest {
+  private final PrintStream originalOut = System.out;
+
+  @AfterEach
+  public void restoreSystemOut() {
+    System.setOut(originalOut);
+  }
+
   @Test
   public void testRequestValid() {
     FakeSimulation sim = new FakeSimulation();
@@ -262,38 +275,6 @@ public void testConnectInvalid() {
 }
 
   @Test
-  public void testBuildValidWithProductionSimulation() {
-    HashMap<String, Recipe> recipes = new HashMap<>();
-    recipes.put("iron", new Recipe("iron", new HashMap<>(), 1));
-    ProductionSimulation sim = new ProductionSimulation(
-        new ArrayList<>(),
-        recipes,
-        List.of(new BuildableBuildingType(
-            "IronMine", "mine", List.of(), "iron", null, null, null, List.of())),
-        List.of(),
-        System.out);
-
-    CommandProcessor cp = new CommandProcessor(sim);
-    cp.execute("build 'M' as 'IronMine' at 3 4");
-
-    assertEquals(1, sim.getBuildings().size());
-    assertEquals("M", sim.getBuildings().get(0).getName());
-  }
-
-  @Test
-  public void testBuildInvalid() {
-    FakeSimulation sim = new FakeSimulation();
-    CommandProcessor cp = new CommandProcessor(sim);
-
-    ByteArrayOutputStream out = new ByteArrayOutputStream();
-    System.setOut(new PrintStream(out));
-
-    cp.execute("build M as Type");
-
-    assertTrue(out.toString().contains("Invalid build command"));
-  }
-
-  @Test
   public void testDisconnectValid() {
     FakeSimulation sim = new FakeSimulation();
     CommandProcessor cp = new CommandProcessor(sim);
@@ -338,5 +319,137 @@ public void testConnectInvalid() {
     cp.execute("remove");
 
     assertTrue(out.toString().contains("Invalid remove command"));
+  }
+
+  @Test
+  public void testBuildValidWithProductionSimulation() {
+    HashMap<String, Recipe> recipes = new HashMap<>();
+    recipes.put("iron", new Recipe("iron", new HashMap<>(), 1));
+    ProductionSimulation sim = new ProductionSimulation(
+        new ArrayList<>(),
+        recipes,
+        List.of(new BuildableBuildingType(
+            "IronMine", "mine", List.of(), "iron", null, null, null, List.of())),
+        List.of(),
+        System.out);
+
+    CommandProcessor cp = new CommandProcessor(sim);
+    cp.execute("build 'M' as 'IronMine' at 3 4");
+
+    assertEquals(1, sim.getBuildings().size());
+    assertEquals("M", sim.getBuildings().get(0).getName());
+  }
+
+  @Test
+  public void testBuildInvalid() {
+    FakeSimulation sim = new FakeSimulation();
+    CommandProcessor cp = new CommandProcessor(sim);
+
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    System.setOut(new PrintStream(out));
+
+    cp.execute("build M as Type");
+
+    assertTrue(out.toString().contains("Invalid build command"));
+  }
+
+  @Test
+  public void testSetRequestPolicyForBuilding() {
+    ProductionSimulation sim = createPolicySimulation();
+    CommandProcessor cp = new CommandProcessor(sim);
+
+    cp.execute("set policy request 'ready' on 'F'");
+
+    assertEquals(RequestPolicy.READY, sim.getBuildings().get(1).getRequestPolicy());
+  }
+
+  @Test
+  public void testSetSourcePolicyOnDefault() {
+    ProductionSimulation sim = createPolicySimulation();
+    CommandProcessor cp = new CommandProcessor(sim);
+
+    cp.execute("set policy source 'simplelat' on default");
+
+    assertEquals(SourcePolicy.SIMPLE_LAT, sim.getDefaultSourcePolicy());
+    assertEquals(SourcePolicy.SIMPLE_LAT, sim.getBuildings().get(0).getSourcePolicy());
+    assertEquals(SourcePolicy.SIMPLE_LAT, sim.getBuildings().get(1).getSourcePolicy());
+  }
+
+  @Test
+  public void testSetRequestPolicyDefaultOnWildcard() {
+    ProductionSimulation sim = createPolicySimulation();
+    sim.setRequestPolicyForBuilding("F", RequestPolicy.SJF);
+    CommandProcessor cp = new CommandProcessor(sim);
+
+    cp.execute("set policy request default on *");
+
+    assertEquals(RequestPolicy.FIFO, sim.getBuildings().get(0).getRequestPolicy());
+    assertEquals(RequestPolicy.FIFO, sim.getBuildings().get(1).getRequestPolicy());
+  }
+
+  @Test
+  public void testQuotedDefaultTargetIsBuildingName() {
+    HashMap<String, Recipe> recipes = new HashMap<>();
+    Recipe oreRecipe = new Recipe("ore", new HashMap<>(), 1);
+    recipes.put("ore", oreRecipe);
+    Mine defaultMine = new Mine("default", oreRecipe);
+    ProductionSimulation sim = new ProductionSimulation(List.of(defaultMine), recipes, System.out);
+    CommandProcessor cp = new CommandProcessor(sim);
+
+    cp.execute("set policy request 'ready' on 'default'");
+
+    assertEquals(RequestPolicy.READY, sim.getBuildings().get(0).getRequestPolicy());
+    assertEquals(RequestPolicy.FIFO, sim.getDefaultRequestPolicy());
+  }
+
+  @Test
+  public void testSetPolicyInvalidSyntax() {
+    FakeSimulation sim = new FakeSimulation();
+    CommandProcessor cp = new CommandProcessor(sim);
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    System.setOut(new PrintStream(out));
+
+    cp.execute("set policy request ready");
+
+    assertTrue(out.toString().contains("Invalid set policy command"));
+  }
+
+  @Test
+  public void testSetPolicyUnknownName() {
+    ProductionSimulation sim = createPolicySimulation();
+    CommandProcessor cp = new CommandProcessor(sim);
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    System.setOut(new PrintStream(out));
+
+    cp.execute("set policy source 'badpolicy' on 'F'");
+
+    assertTrue(out.toString().contains("Unknown source policy"));
+  }
+
+  @Test
+  public void testSetPolicyMissingBuilding() {
+    ProductionSimulation sim = createPolicySimulation();
+    CommandProcessor cp = new CommandProcessor(sim);
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    System.setOut(new PrintStream(out));
+
+    cp.execute("set policy request 'sjf' on 'Missing'");
+
+    assertTrue(out.toString().contains("Error: building 'Missing' not found."));
+  }
+
+  private ProductionSimulation createPolicySimulation() {
+    HashMap<String, Recipe> recipes = new HashMap<>();
+    Recipe oreRecipe = new Recipe("ore", new HashMap<>(), 1);
+    Recipe widgetRecipe = new Recipe("widget", new HashMap<>(), 2);
+    recipes.put("ore", oreRecipe);
+    recipes.put("widget", widgetRecipe);
+
+    Mine mine = new Mine("M", oreRecipe);
+    Factory factory = new Factory("F",
+        new FactoryType("WidgetFactory", List.of("widget")),
+        List.of(mine),
+        recipes);
+    return new ProductionSimulation(List.of(mine, factory), recipes, System.out);
   }
 }

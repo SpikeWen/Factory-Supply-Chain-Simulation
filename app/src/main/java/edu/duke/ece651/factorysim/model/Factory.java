@@ -104,7 +104,8 @@ public class Factory extends Building {
         orderQueue.add(order);
 
         if (verbosity >= 2) {
-            out.println("[source selection]: " + name + " (qlen) has request for "
+            out.println("[source selection]: " + name + " ("
+                    + getSourcePolicy().getDisplayName() + ") has request for "
                     + itemName + " on " + cycleNum);
         }
 
@@ -114,20 +115,21 @@ public class Factory extends Building {
             String ingredient = entry.getKey();
             int quantity = entry.getValue();
             for (int i = 0; i < quantity; i++) {
+                SourceSelectionDecision decision = selectSourceWithScores(ingredient);
                 if (verbosity >= 2) {
                     out.println("[" + name + ":" + itemName + ":" + ingredientIdx
                             + "] For ingredient " + ingredient);
-                    for (Building src : sources) {
-                        if (src.canProduce(ingredient)) {
-                            out.println(src.getName() + ":" + src.getQueueSize());
-                        }
+                    for (SourceScore score : decision.getScores()) {
+                        out.println(score.getSource().getName() + ":" + score.getScore());
                     }
                 }
-                Building source = selectSource(ingredient);
-                if (verbosity >= 2) {
+                Building source = decision.getSelectedSource();
+                if (verbosity >= 2 && source != null) {
                     out.println("Selecting " + source.getName());
                 }
-                // source is guaranteed non-null by input validation
+                if (source == null) {
+                    return;
+                }
                 source.processRequest(ingredient, this, counter, cycleNum, verbosity, out);
                 ingredientIdx++;
             }

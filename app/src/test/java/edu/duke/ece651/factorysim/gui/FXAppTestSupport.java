@@ -7,8 +7,10 @@ import java.util.List;
 
 import edu.duke.ece651.factorysim.controller.SimulationController;
 import edu.duke.ece651.factorysim.model.Building;
+import edu.duke.ece651.factorysim.model.RequestPolicy;
 import edu.duke.ece651.factorysim.model.Recipe;
 import edu.duke.ece651.factorysim.model.Road;
+import edu.duke.ece651.factorysim.model.SourcePolicy;
 import edu.duke.ece651.factorysim.simulation.Simulation;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
@@ -141,6 +143,14 @@ class RecordingController extends SimulationController {
     String lastRequestedBuilding = null;
     String lastSrc = null;
     String lastDst = null;
+    String lastPolicyTarget = null;
+    String lastPolicyType = null;
+    String lastPolicyValue = null;
+    boolean lastPolicyUseDefault = false;
+    boolean lastPolicyDefaultTarget = false;
+    boolean lastPolicyAllTargets = false;
+    boolean requestPolicyResult = true;
+    boolean sourcePolicyResult = true;
 
     public RecordingController(List<Building> buildings) {
         this(buildings, 0);
@@ -200,6 +210,30 @@ class RecordingController extends SimulationController {
     @Override
     public int getTransitLatencyBetween(String src, String dst) {
         return latency;
+    }
+
+    @Override
+    public boolean setRequestPolicy(String target, RequestPolicy policy,
+                                    boolean useDefaultPolicy, boolean defaultTarget, boolean allTargets) {
+        lastPolicyTarget = target;
+        lastPolicyType = "request";
+        lastPolicyValue = useDefaultPolicy || policy == null ? "default" : policy.getDisplayName();
+        lastPolicyUseDefault = useDefaultPolicy;
+        lastPolicyDefaultTarget = defaultTarget;
+        lastPolicyAllTargets = allTargets;
+        return requestPolicyResult;
+    }
+
+    @Override
+    public boolean setSourcePolicy(String target, SourcePolicy policy,
+                                   boolean useDefaultPolicy, boolean defaultTarget, boolean allTargets) {
+        lastPolicyTarget = target;
+        lastPolicyType = "source";
+        lastPolicyValue = useDefaultPolicy || policy == null ? "default" : policy.getDisplayName();
+        lastPolicyUseDefault = useDefaultPolicy;
+        lastPolicyDefaultTarget = defaultTarget;
+        lastPolicyAllTargets = allTargets;
+        return sourcePolicyResult;
     }
 
     @Override

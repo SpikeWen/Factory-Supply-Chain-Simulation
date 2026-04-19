@@ -269,40 +269,89 @@ class StorageTest {
                 () -> storage.receiveItem("gear", 1, 0));
         assertEquals("Storage 'Bolt Storage' cannot receive 'gear'", exception.getMessage());
     }
-//for coverage
+
+    @Test
+    void testStorageStockPreferredBySimpleLatencyPolicy() {
+        Recipe widgetRecipe = new Recipe("widget", Map.of("bolt", 1), 1);
+        Map<String, Recipe> registry = new HashMap<>();
+        registry.put("bolt", new Recipe("bolt", new HashMap<>(), 1));
+        registry.put("widget", widgetRecipe);
+
+        Factory requesterFactory = new Factory("Widget Factory",
+                new FactoryType("WidgetType", List.of("widget")),
+                List.of(boltMine, storage),
+                registry);
+        requesterFactory.setExplicitSourcePolicy(SourcePolicy.SIMPLE_LAT);
+
+        storage.receiveItem("bolt", 1, 0);
+        storage.onCycleStart(1);
+
+        int[] counter = { 0 };
+        requesterFactory.processRequest("widget", null, counter, 1, 0, out);
+
+        assertEquals(0, boltMine.getQueueSize());
+        assertEquals(0, storage.getStockCount());
+        assertEquals(1, storage.getOrderQueue().size());
+    }
+
+    @Test
+    void testStorageStockPreferredByRecursiveLatencyPolicy() {
+        Recipe widgetRecipe = new Recipe("widget", Map.of("bolt", 1), 1);
+        Map<String, Recipe> registry = new HashMap<>();
+        registry.put("bolt", new Recipe("bolt", new HashMap<>(), 1));
+        registry.put("widget", widgetRecipe);
+
+        Factory requesterFactory = new Factory("Widget Factory",
+                new FactoryType("WidgetType", List.of("widget")),
+                List.of(boltMine, storage),
+                registry);
+        requesterFactory.setExplicitSourcePolicy(SourcePolicy.RECURSIVE_LAT);
+
+        storage.receiveItem("bolt", 1, 0);
+        storage.onCycleStart(1);
+
+        int[] counter = { 0 };
+        requesterFactory.processRequest("widget", null, counter, 1, 0, out);
+
+        assertEquals(0, boltMine.getQueueSize());
+        assertEquals(0, storage.getStockCount());
+        assertEquals(1, storage.getOrderQueue().size());
+    }
+
     @Test
     void testCanRemoveNowFalseWhenQueueNotEmpty() {
-        // Lines 162-164: canRemoveNow() returns false when orderQueue is not empty
         int[] counter = { 0 };
         storage.processRequest("bolt", requester, counter, 0, 0, out);
         storage.markPendingRemoval();
+
         assertFalse(storage.canRemoveNow());
     }
 
     @Test
     void testCanRemoveNowTrueWhenAllConditionsMet() {
-        // Lines 162-164: canRemoveNow() returns true when queue empty, no stock,
-        //                no in-flight arrivals, no outstanding source requests
         storage.markPendingRemoval();
+
         assertTrue(storage.canRemoveNow());
     }
 
     @Test
     void testPerformCycleMaintenanceNoOpWhenPendingRemoval() {
-        // Lines 295-296: isPendingRemoval() → early return, no source requests sent
         storage.markPendingRemoval();
         int[] counter = { 0 };
+
         storage.performCycleMaintenance(counter, 1, 0, out);
-        assertEquals(0, boltMine.getQueueSize()); // no new orders sent to mine
+
+        assertEquals(0, boltMine.getQueueSize());
     }
 
     @Test
     void testProcessRequestRejectedWhenDrainingAndStockEmpty() {
-        // Lines 178-179: isPendingRemoval() && stockCount==0 && arrivals empty → return early
         storage.markPendingRemoval();
         int[] counter = { 0 };
         int sizeBefore = storage.getQueueSize();
+
         storage.processRequest("bolt", requester, counter, 0, 0, out);
+
         assertEquals(sizeBefore, storage.getQueueSize());
     }
 }

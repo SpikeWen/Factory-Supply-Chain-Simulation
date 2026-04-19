@@ -9,7 +9,9 @@ import edu.duke.ece651.factorysim.model.Order;
 import edu.duke.ece651.factorysim.model.Mine;
 import edu.duke.ece651.factorysim.model.Factory;
 import edu.duke.ece651.factorysim.model.Road;
+import edu.duke.ece651.factorysim.model.RequestPolicy;
 import edu.duke.ece651.factorysim.model.Storage;
+import edu.duke.ece651.factorysim.model.SourcePolicy;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import java.io.ByteArrayOutputStream;
@@ -483,7 +485,6 @@ class ProductionSimulationTest {
         assertTrue(buildSim.getLastBuildMessage().contains("already exists"));
     }
 
-//disconnect 
     @Test
     void testDisconnectRemovesSourceFromTarget() {
         ironMine.setLocation(0, 0);
@@ -527,7 +528,6 @@ class ProductionSimulationTest {
 
     @Test
     void testDisconnectNoConnectionPrintsError() {
-        // Create a fresh sim where FM and FH have no connection at all
         Mine freshMine = new Mine("FM", ironRecipe);
         freshMine.setLocation(0, 0);
         FactoryType ft = new FactoryType("FHType", List.of("handle"));
@@ -554,7 +554,6 @@ class ProductionSimulationTest {
         assertEquals(0, farSim.getTransitLatencyBetween("M", "Ha"));
     }
 
-//remove building
     @Test
     void testRemoveBuildingImmediatelyWhenQueueEmpty() {
         sim.removeBuilding("M");
@@ -578,10 +577,8 @@ class ProductionSimulationTest {
 
         assertTrue(ironMine.isPendingRemoval());
         assertTrue(outBuf.toString().contains("draining"));
-        // Building still exists while draining
         assertTrue(sim.getBuildings().stream().anyMatch(b -> b.getName().equals("M")));
 
-        // After finishing the queued order, building gets removed automatically
         sim.step(1);
         assertFalse(sim.getBuildings().stream().anyMatch(b -> b.getName().equals("M")));
         assertTrue(outBuf.toString().contains("[remove complete]"));
@@ -590,17 +587,16 @@ class ProductionSimulationTest {
     @Test
     void testRemoveBuildingRejectsDuplicateRemoveRequest() {
         sim.request("iron", "M");
-        sim.removeBuilding("M");   // enters draining
+        sim.removeBuilding("M");
         outBuf.reset();
-        sim.removeBuilding("M");   // should print error
+        sim.removeBuilding("M");
         assertTrue(outBuf.toString().contains("already pending removal"));
     }
 
     @Test
     void testRemovedBuildingNoLongerAcceptsRequests() {
-        sim.removeBuilding("M");   // immediate removal (queue was empty)
+        sim.removeBuilding("M");
         outBuf.reset();
-        // Iron mine is gone; requesting iron should fail
         sim.request("iron", "M");
         assertTrue(outBuf.toString().contains("not found"));
     }
@@ -621,19 +617,15 @@ class ProductionSimulationTest {
 
     @Test
     void testPendingRemovalMineRejectsNewRequests() {
-        sim.request("iron", "M"); // queue = 1
-        sim.removeBuilding("M");  // enters draining
+        sim.request("iron", "M");
+        sim.removeBuilding("M");
         outBuf.reset();
-        // processRequest is silently rejected when pending removal
-        ironMine.processRequest("iron", null, new int[]{99}, 0, 0, out);
-        // Queue size should not grow beyond 1
+        ironMine.processRequest("iron", null, new int[] { 99 }, 0, 0, out);
         assertEquals(1, ironMine.getQueueSize());
     }
 
-//for coverage
     @Test
     void testConnectDuplicatePendingPrintsError() {
-        // Lines 234-239, 614-616: isRoadConnectionPending returns true on 2nd connect
         ironMine.setLocation(0, 0);
         Factory target = new Factory("Ha2",
                 new FactoryType("HType", List.of("handle")),
@@ -643,18 +635,17 @@ class ProductionSimulationTest {
                 List.of(ironMine, target), registry, List.of(),
                 List.of(new CostItem("iron", 1)), out);
 
-        roadSim.connect("M", "Ha2"); // creates PendingRoadConnection
+        roadSim.connect("M", "Ha2");
         assertTrue(roadSim.wasLastConnectSuccessful());
 
         outBuf.reset();
-        roadSim.connect("M", "Ha2"); // second connect for same pair → lines 234-239
+        roadSim.connect("M", "Ha2");
         assertFalse(roadSim.wasLastConnectSuccessful());
         assertTrue(roadSim.getLastConnectMessage().contains("already under construction"));
     }
 
     @Test
     void testDisconnectOneOfTwoConnectionsLeavesOtherIntact() {
-        // Lines 311, 389-390, 398-399: disconnect one of two connections
         ironMine.setLocation(0, 0);
         handleFactory.setLocation(0, 3);
         FactoryType ft2 = new FactoryType("HType2", List.of("handle"));
@@ -668,13 +659,11 @@ class ProductionSimulationTest {
 
         farSim.disconnect("M", "Ha");
 
-        // Ha2 connection should still be alive
         assertEquals(2, farSim.getTransitLatencyBetween("M", "Ha2"));
     }
 
     @Test
     void testRemoveBuildingThatIsDestinationCleansLatencyMap() {
-        // Line 371: map.remove(name) in doRemoveBuilding iterates all dst maps
         ironMine.setLocation(0, 0);
         handleFactory.setLocation(0, 3);
         ProductionSimulation farSim = new ProductionSimulation(
@@ -682,7 +671,7 @@ class ProductionSimulationTest {
         farSim.connect("M", "Ha");
         assertEquals(2, farSim.getTransitLatencyBetween("M", "Ha"));
 
-        farSim.removeBuilding("Ha"); // Ha is a destination → line 371 removes it
+        farSim.removeBuilding("Ha");
 
         assertEquals(0, farSim.getTransitLatencyBetween("M", "Ha"));
         assertFalse(farSim.getBuildings().stream().anyMatch(b -> b.getName().equals("Ha")));
@@ -691,7 +680,6 @@ class ProductionSimulationTest {
 
     @Test
     void testBuildBuildingWithCostFailsWhenResourceNotObtainable() {
-        // Lines 441-444: construction cost not obtainable
         BuildableBuildingType factoryType = new BuildableBuildingType(
                 "HandleFactoryType", "factory", List.of("handle"),
                 null, null, null, null, List.of(new CostItem("wood", 1)));
@@ -706,7 +694,6 @@ class ProductionSimulationTest {
 
     @Test
     void testCompleteRoadConnectionFailsWhenPathBlocked() {
-        // Line 575: catch block when activateConnection throws IllegalStateException
         ironMine.setLocation(0, 0);
         Factory target = new Factory("Tgt",
                 new FactoryType("HType", List.of("handle")),
@@ -722,25 +709,22 @@ class ProductionSimulationTest {
                 List.of(wallType),
                 List.of(new CostItem("iron", 1)), out);
 
-        // Start road connection (cost = 3 iron for 3 new tiles)
         roadSim.connect("M", "Tgt");
         assertTrue(roadSim.wasLastConnectSuccessful());
 
-        // Surround Tgt at (4,0) on all 4 sides so path becomes impossible
         roadSim.buildBuilding("W1", "WallType", 3, 0);
         roadSim.buildBuilding("W2", "WallType", 5, 0);
         roadSim.buildBuilding("W3", "WallType", 4, 1);
         roadSim.buildBuilding("W4", "WallType", 4, -1);
 
         outBuf.reset();
-        roadSim.step(3); // 3 iron delivered; completeReadyRoadConnections fires, fails
+        roadSim.step(3);
 
         assertTrue(outBuf.toString().contains("Error: cannot complete connection"));
     }
 
     @Test
     void testIsRoadConnectionPendingFalseBranchWhenDstDoesNotMatch() {
-        // Line 614: the && condition evaluates to false when src matches but dst differs
         ironMine.setLocation(0, 0);
         Factory ha2 = new Factory("Ha2", new FactoryType("HType", List.of("handle")),
                 List.of(), registry);
@@ -753,18 +737,15 @@ class ProductionSimulationTest {
                 List.of(ironMine, ha2, ha3), registry, List.of(),
                 List.of(new CostItem("iron", 1)), out);
 
-        roadSim.connect("M", "Ha2"); // creates pending connection for M→Ha2
+        roadSim.connect("M", "Ha2");
         assertTrue(roadSim.wasLastConnectSuccessful());
 
-        // connect M→Ha3: isRoadConnectionPending("M","Ha3") iterates over M→Ha2 entry,
-        // src matches but dst "Ha2" != "Ha3" → condition false (line 614 false branch)
         roadSim.connect("M", "Ha3");
         assertTrue(roadSim.wasLastConnectSuccessful());
     }
 
     @Test
     void testGetBuildableBuildingTypesAndRoadCost() {
-        // Lines 779-784: getBuildableBuildingTypes() and getRoadCost() getters
         BuildableBuildingType mineType = new BuildableBuildingType(
                 "IronMineType", "mine", List.of(), "iron",
                 null, null, null, List.of());
@@ -781,5 +762,46 @@ class ProductionSimulationTest {
         assertEquals(1, cost.size());
         assertEquals("iron", cost.get(0).getItem());
         assertEquals(2, cost.get(0).getCount());
+    }
+
+    @Test
+    void testDefaultPoliciesPropagateToBuildingsUsingDefault() {
+        sim.setDefaultRequestPolicy(RequestPolicy.READY);
+        sim.setDefaultSourcePolicy(SourcePolicy.SIMPLE_LAT);
+
+        assertEquals(RequestPolicy.READY, ironMine.getRequestPolicy());
+        assertEquals(RequestPolicy.READY, handleFactory.getRequestPolicy());
+        assertEquals(SourcePolicy.SIMPLE_LAT, ironMine.getSourcePolicy());
+        assertEquals(SourcePolicy.SIMPLE_LAT, handleFactory.getSourcePolicy());
+    }
+
+    @Test
+    void testExplicitPoliciesDoNotChangeWithLaterDefaultUpdates() {
+        assertTrue(sim.setRequestPolicyForBuilding("Ha", RequestPolicy.SJF));
+        assertTrue(sim.setSourcePolicyForBuilding("Ha", SourcePolicy.RECURSIVE_LAT));
+
+        sim.setDefaultRequestPolicy(RequestPolicy.READY);
+        sim.setDefaultSourcePolicy(SourcePolicy.SIMPLE_LAT);
+
+        assertEquals(RequestPolicy.SJF, handleFactory.getRequestPolicy());
+        assertEquals(SourcePolicy.RECURSIVE_LAT, handleFactory.getSourcePolicy());
+        assertEquals(RequestPolicy.READY, ironMine.getRequestPolicy());
+        assertEquals(SourcePolicy.SIMPLE_LAT, ironMine.getSourcePolicy());
+    }
+
+    @Test
+    void testResetPolicyRestoresCurrentDefault() {
+        sim.setDefaultRequestPolicy(RequestPolicy.READY);
+        sim.setDefaultSourcePolicy(SourcePolicy.SIMPLE_LAT);
+        sim.setRequestPolicyForBuilding("Ha", RequestPolicy.SJF);
+        sim.setSourcePolicyForBuilding("Ha", SourcePolicy.RECURSIVE_LAT);
+
+        assertTrue(sim.resetRequestPolicyForBuilding("Ha"));
+        assertTrue(sim.resetSourcePolicyForBuilding("Ha"));
+
+        assertEquals(RequestPolicy.READY, handleFactory.getRequestPolicy());
+        assertEquals(SourcePolicy.SIMPLE_LAT, handleFactory.getSourcePolicy());
+        assertTrue(handleFactory.usesDefaultRequestPolicy());
+        assertTrue(handleFactory.usesDefaultSourcePolicy());
     }
 }

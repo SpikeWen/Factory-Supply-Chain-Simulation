@@ -692,10 +692,8 @@ class InputValidatorTest {
                 roadCostException.getMessage());
     }
 
-//for coverage
     @Test
     void test_validate_buildableTypeWithInvalidKind() {
-        // Lines 108, 111: kind not factory/mine/storage → throw
         Recipe wood = new Recipe("wood", new HashMap<>(), 1);
         BuildableBuildingType invalid = new BuildableBuildingType(
                 "BadType", "widget", List.of(), null, null, null, null, List.of());
@@ -709,7 +707,6 @@ class InputValidatorTest {
 
     @Test
     void test_validate_buildableFactoryWithUnknownRecipeName() {
-        // Lines 124-125: recipe name not in registry → throw
         Recipe wood = new Recipe("wood", new HashMap<>(), 1);
         BuildableBuildingType factory = new BuildableBuildingType(
                 "FactoryType", "factory", List.of("door"), null, null, null, null, List.of());
@@ -723,7 +720,6 @@ class InputValidatorTest {
 
     @Test
     void test_validate_buildableStorageWithUnknownStoresRecipe() {
-        // Lines 137-139: stores recipe not in registry → throw
         Recipe wood = new Recipe("wood", new HashMap<>(), 1);
         BuildableBuildingType storage = new BuildableBuildingType(
                 "StorageType", "storage", List.of(), null, "bolt", 5, 1.0, List.of());
@@ -737,19 +733,17 @@ class InputValidatorTest {
 
     @Test
     void test_validate_buildableStorageTypeReachesElseIfBranch() {
-        // Line 137: else if (buildableType.isStorage()) evaluates to true
-        // A valid storage type exercises this branch without throwing
         Recipe wood = new Recipe("wood", new HashMap<>(), 1);
         BuildableBuildingType storage = new BuildableBuildingType(
                 "WoodStorage", "storage", List.of(), null, "wood", 5, 1.0, List.of());
         ProductionDefinition def = new ProductionDefinition(
                 List.of(wood), List.of(), List.of(storage), List.of(), List.of());
+
         assertDoesNotThrow(() -> validator.validate(def));
     }
 
     @Test
     void test_validate_buildableStorageWithNonPositivePriority() {
-        // Lines 150-151: priority <= 0 → throw
         Recipe wood = new Recipe("wood", new HashMap<>(), 1);
         BuildableBuildingType storage = new BuildableBuildingType(
                 "StorageType", "storage", List.of(), null, "wood", 5, 0.0, List.of());
