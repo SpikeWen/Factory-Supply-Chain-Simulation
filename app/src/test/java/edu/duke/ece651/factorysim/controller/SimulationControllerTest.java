@@ -288,4 +288,52 @@ public class SimulationControllerTest {
         assertEquals("", controller.getLastBuildMessage());
         assertTrue(controller.getBuildableBuildingTypes().isEmpty());
     }
+
+    // ---------------------------------------------------------------------
+    // Coverage for the ternary branches in set{Request,Source}Policy when
+    // defaultTarget==true.
+    // ---------------------------------------------------------------------
+
+    @Test
+    public void testSetRequestPolicy_defaultTargetWithExplicitPolicyUsesThatPolicy() {
+        // Covers the ternary's false branch (useDefaultPolicy == false):
+        // the controller should pass the caller-supplied policy straight
+        // through to setDefaultRequestPolicy.
+        ProductionSimulation sim = mock(ProductionSimulation.class);
+        SimulationController controller = new SimulationController(sim);
+
+        assertTrue(controller.setRequestPolicy(
+                "default", RequestPolicy.SJF, false, true, false));
+
+        verify(sim).setDefaultRequestPolicy(RequestPolicy.SJF);
+    }
+
+    @Test
+    public void testSetSourcePolicy_defaultTargetResetsToInitialDefault() {
+        // Covers the ternary's true branch (useDefaultPolicy == true):
+        // the controller should coerce back to the initial QLEN policy.
+        ProductionSimulation sim = mock(ProductionSimulation.class);
+        SimulationController controller = new SimulationController(sim);
+
+        assertTrue(controller.setSourcePolicy(
+                "default", null, true, true, false));
+
+        verify(sim).setDefaultSourcePolicy(SourcePolicy.QLEN);
+    }
+
+    // ---------------------------------------------------------------------
+    // Coverage for the non-ProductionSimulation branches of policy helpers
+    // when allTargets is requested (previously the allTargets reset path
+    // was only covered against a ProductionSimulation mock).
+    // ---------------------------------------------------------------------
+
+    @Test
+    public void testSetRequestPolicy_allTargetsResetRestoresDefault() {
+        ProductionSimulation sim = mock(ProductionSimulation.class);
+        SimulationController controller = new SimulationController(sim);
+
+        assertTrue(controller.setRequestPolicy("*", null, true, false, true));
+
+        verify(sim).resetAllRequestPoliciesToDefault();
+    }
 }

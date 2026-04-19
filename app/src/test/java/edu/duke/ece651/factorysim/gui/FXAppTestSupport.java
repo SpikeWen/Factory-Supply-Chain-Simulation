@@ -7,6 +7,7 @@ import java.util.List;
 
 import edu.duke.ece651.factorysim.controller.SimulationController;
 import edu.duke.ece651.factorysim.model.Building;
+import edu.duke.ece651.factorysim.model.BuildableBuildingType;
 import edu.duke.ece651.factorysim.model.RequestPolicy;
 import edu.duke.ece651.factorysim.model.Recipe;
 import edu.duke.ece651.factorysim.model.Road;
@@ -244,6 +245,63 @@ class RecordingController extends SimulationController {
     @Override
     public String getLastConnectMessage() {
         return connectMessage;
+    }
+}
+
+class BuildRecordingController extends RecordingController {
+    int buildCount = 0;
+    int disconnectCount = 0;
+    int removeCount = 0;
+    String lastBuildName = null;
+    String lastBuildType = null;
+    int lastBuildX = 0;
+    int lastBuildY = 0;
+    String lastDisconnectSrc = null;
+    String lastDisconnectDst = null;
+    String lastRemoveName = null;
+    boolean buildSucceeds = true;
+    String buildMessage = "";
+    List<BuildableBuildingType> buildableTypes = new ArrayList<>();
+
+    BuildRecordingController(List<Building> buildings) {
+        super(buildings);
+    }
+
+    @Override
+    public void buildBuilding(String name, String typeName, int x, int y) {
+        buildCount++;
+        lastBuildName = name;
+        lastBuildType = typeName;
+        lastBuildX = x;
+        lastBuildY = y;
+    }
+
+    @Override
+    public boolean wasLastBuildSuccessful() {
+        return buildSucceeds;
+    }
+
+    @Override
+    public String getLastBuildMessage() {
+        return buildMessage;
+    }
+
+    @Override
+    public void disconnect(String src, String dst) {
+        disconnectCount++;
+        lastDisconnectSrc = src;
+        lastDisconnectDst = dst;
+    }
+
+    @Override
+    public void removeBuilding(String name) {
+        removeCount++;
+        lastRemoveName = name;
+    }
+
+    @Override
+    public List<BuildableBuildingType> getBuildableBuildingTypes() {
+        return buildableTypes;
     }
 }
 

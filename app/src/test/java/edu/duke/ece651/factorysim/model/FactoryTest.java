@@ -409,4 +409,57 @@ class FactoryTest {
 
     assertEquals(queueBefore, handleFactory.getQueueSize());
   }
+
+  @Test
+  void testProcessRequestAbortsWhenIngredientHasNoAvailableSource() {
+    // Build a factory whose recipe needs iron, but configure a registry
+    // where no declared source can actually produce iron.  The factory
+    // should enqueue its own order but break out of the ingredient loop
+    // once selectSourceWithScores returns a null source.
+    Recipe solidIronRecipe = new Recipe("solidIron", Map.of("iron", 1), 4);
+    Map<String, Recipe> localRegistry = new HashMap<>(registry);
+    localRegistry.put("solidIron", solidIronRecipe);
+
+    // Sources exist but none can produce "iron" (only wood).
+    Factory orphanFactory = new Factory("Orphan",
+        new FactoryType("OrphanType", List.of("solidIron")),
+        List.of(woodMine),
+        localRegistry);
+
+    int[] counter = {0};
+    int woodQueueBefore = woodMine.getQueueSize();
+
+    orphanFactory.processRequest("solidIron", null, counter, 0, 0, out);
+
+    // The order was queued on the factory, but no sub-request was
+    // placed because no source can produce iron.
+    assertEquals(1, orphanFactory.getQueueSize());
+    assertEquals(woodQueueBefore, woodMine.getQueueSize());
+  }
+
+  @Test
+  void testProcessRequestWithVerbosity2AndNoSourceLogsNoSelection() {
+    // Same no-source scenario, but verbose so we also exercise the
+    // verbosity-2 branch that prints the scored source list before the
+    // null-source early return.
+    Recipe solidIronRecipe = new Recipe("solidIron", Map.of("iron", 1), 4);
+    Map<String, Recipe> localRegistry = new HashMap<>(registry);
+    localRegistry.put("solidIron", solidIronRecipe);
+    Factory orphanFactory = new Factory("Orphan",
+        new FactoryType("OrphanType", List.of("solidIron")),
+        List.of(woodMine),
+        localRegistry);
+
+    ByteArrayOutputStream buf = new ByteArrayOutputStream();
+    PrintStream ps = new PrintStream(buf);
+    int[] counter = {0};
+
+    orphanFactory.processRequest("solidIron", null, counter, 0, 2, ps);
+
+    String text = buf.toString();
+    assertTrue(text.contains("[Orphan:solidIron:0] For ingredient iron"));
+    // The verbose "Selecting <source>" line must NOT be emitted when
+    // no source was picked.
+    assertFalse(text.contains("Selecting "));
+  }
 }

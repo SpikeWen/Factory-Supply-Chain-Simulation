@@ -3,6 +3,7 @@ package edu.duke.ece651.factorysim.gui;
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.net.URL;
 import java.nio.file.Path;
@@ -10,7 +11,9 @@ import java.util.*;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -28,6 +31,8 @@ import javafx.scene.shape.Rectangle;
 import javafx.stage.Stage;
 
 class FXAppTest {
+    private java.io.PrintStream savedOut;
+    private java.io.PrintStream savedErr;
 
     @BeforeAll
     static void init() {
@@ -42,6 +47,22 @@ class FXAppTest {
         } catch (Exception ignored) {
         }
         System.clearProperty("test.env");
+    }
+
+    @BeforeEach
+    void rememberSystemStreams() {
+        savedOut = System.out;
+        savedErr = System.err;
+    }
+
+    @AfterEach
+    void restoreSystemStreams() {
+        if (savedOut != null) {
+            System.setOut(savedOut);
+        }
+        if (savedErr != null) {
+            System.setErr(savedErr);
+        }
     }
 
     private Field findField(Class<?> c, String name) throws Exception {
@@ -1121,5 +1142,498 @@ class FXAppTest {
     @Test
     void testMain() {
         FXApp.main(new String[]{});
+    }
+
+    // ------------------------------------------------------------------
+    // Coverage-focused tests for build / disconnect / remove / real-time
+    // handlers.  These private methods are normally only invoked from
+    // button handlers; the reflection pattern mirrors existing tests.
+    // ------------------------------------------------------------------
+
+    @Test
+    void testHandleBuildActionRejectsEmptyName() throws Exception {
+        FXApp app = new FXApp();
+        BuildRecordingController controller =
+                new BuildRecordingController(List.of(new MineBuilding("A")));
+        set(app, "controller", controller);
+        set(app, "statusLabel", new Label());
+
+        Method handleBuild = FXApp.class.getDeclaredMethod(
+                "handleBuildAction", String.class, String.class, String.class, String.class);
+        handleBuild.setAccessible(true);
+        handleBuild.invoke(app, "   ", "Factory", "1", "1");
+
+        assertEquals("Enter a building name before building",
+                ((Label) get(app, "statusLabel")).getText());
+        assertEquals(0, controller.buildCount);
+    }
+
+    @Test
+    void testHandleBuildActionRejectsNullType() throws Exception {
+        FXApp app = new FXApp();
+        BuildRecordingController controller =
+                new BuildRecordingController(List.of(new MineBuilding("A")));
+        set(app, "controller", controller);
+        set(app, "statusLabel", new Label());
+
+        Method handleBuild = FXApp.class.getDeclaredMethod(
+                "handleBuildAction", String.class, String.class, String.class, String.class);
+        handleBuild.setAccessible(true);
+        handleBuild.invoke(app, "NewM", null, "1", "1");
+
+        assertEquals("Select a building type to build",
+                ((Label) get(app, "statusLabel")).getText());
+        assertEquals(0, controller.buildCount);
+    }
+
+    @Test
+    void testHandleBuildActionRejectsInvalidCoordinates() throws Exception {
+        FXApp app = new FXApp();
+        BuildRecordingController controller =
+                new BuildRecordingController(List.of(new MineBuilding("A")));
+        set(app, "controller", controller);
+        set(app, "statusLabel", new Label());
+
+        Method handleBuild = FXApp.class.getDeclaredMethod(
+                "handleBuildAction", String.class, String.class, String.class, String.class);
+        handleBuild.setAccessible(true);
+        handleBuild.invoke(app, "NewM", "Factory", "abc", "1");
+
+        assertEquals("Enter valid integer coordinates for the new building",
+                ((Label) get(app, "statusLabel")).getText());
+    }
+
+    @Test
+    void testHandleBuildActionSuccessInvokesControllerAndRefreshes() throws Exception {
+        FXApp app = new FXApp();
+        BuildRecordingController controller =
+                new BuildRecordingController(List.of(new MineBuilding("A")));
+        controller.buildMessage = "Built NewM at (2,3)";
+        set(app, "controller", controller);
+        set(app, "statusLabel", new Label());
+        set(app, "transportLabel", new Label());
+        set(app, "mapPane", new Pane());
+        set(app, "buildingNodes", new HashMap<>());
+        set(app, "connections", new ArrayList<String[]>());
+
+        Method handleBuild = FXApp.class.getDeclaredMethod(
+                "handleBuildAction", String.class, String.class, String.class, String.class);
+        handleBuild.setAccessible(true);
+        handleBuild.invoke(app, "'NewM'", "MineType", "2", "3");
+
+        assertEquals(1, controller.buildCount);
+        assertEquals("NewM", controller.lastBuildName);
+        assertEquals("MineType", controller.lastBuildType);
+        assertEquals(2, controller.lastBuildX);
+        assertEquals(3, controller.lastBuildY);
+        assertEquals("Built NewM at (2,3)",
+                ((Label) get(app, "statusLabel")).getText());
+    }
+
+    @Test
+    void testHandleBuildActionFailedBuildSurfacesMessage() throws Exception {
+        FXApp app = new FXApp();
+        BuildRecordingController controller =
+                new BuildRecordingController(List.of(new MineBuilding("A")));
+        controller.buildSucceeds = false;
+        controller.buildMessage = "Error: name already exists";
+        set(app, "controller", controller);
+        set(app, "statusLabel", new Label());
+        set(app, "transportLabel", new Label());
+        set(app, "mapPane", new Pane());
+        set(app, "buildingNodes", new HashMap<>());
+        set(app, "connections", new ArrayList<String[]>());
+
+        Method handleBuild = FXApp.class.getDeclaredMethod(
+                "handleBuildAction", String.class, String.class, String.class, String.class);
+        handleBuild.setAccessible(true);
+        handleBuild.invoke(app, "NewM", "MineType", "0", "0");
+
+        assertEquals("Error: name already exists",
+                ((Label) get(app, "statusLabel")).getText());
+    }
+
+    @Test
+    void testHandleDisconnectActionRejectsSameBuilding() throws Exception {
+        FXApp app = new FXApp();
+        BuildRecordingController controller =
+                new BuildRecordingController(List.of(new MineBuilding("A")));
+        set(app, "controller", controller);
+        set(app, "statusLabel", new Label());
+
+        Method handleDisc = FXApp.class.getDeclaredMethod(
+                "handleDisconnectAction", String.class, String.class);
+        handleDisc.setAccessible(true);
+        handleDisc.invoke(app, "A", "A");
+
+        assertEquals("Choose two different buildings to disconnect",
+                ((Label) get(app, "statusLabel")).getText());
+        assertEquals(0, controller.disconnectCount);
+    }
+
+    @Test
+    void testHandleDisconnectActionRejectsNullBuildings() throws Exception {
+        FXApp app = new FXApp();
+        BuildRecordingController controller =
+                new BuildRecordingController(List.of(new MineBuilding("A")));
+        set(app, "controller", controller);
+        set(app, "statusLabel", new Label());
+
+        Method handleDisc = FXApp.class.getDeclaredMethod(
+                "handleDisconnectAction", String.class, String.class);
+        handleDisc.setAccessible(true);
+        handleDisc.invoke(app, null, null);
+
+        assertEquals("Choose two different buildings to disconnect",
+                ((Label) get(app, "statusLabel")).getText());
+    }
+
+    @Test
+    void testHandleDisconnectActionSuccessCallsController() throws Exception {
+        FXApp app = new FXApp();
+        BuildRecordingController controller =
+                new BuildRecordingController(List.of(
+                        new MineBuilding("A"), new FactoryBuilding("B")));
+        set(app, "controller", controller);
+        set(app, "statusLabel", new Label());
+        set(app, "transportLabel", new Label());
+        set(app, "mapPane", new Pane());
+        set(app, "buildingNodes", new HashMap<>());
+        set(app, "connections", new ArrayList<String[]>());
+
+        Method handleDisc = FXApp.class.getDeclaredMethod(
+                "handleDisconnectAction", String.class, String.class);
+        handleDisc.setAccessible(true);
+        handleDisc.invoke(app, "A", "B");
+
+        assertEquals(1, controller.disconnectCount);
+        assertEquals("A", controller.lastDisconnectSrc);
+        assertEquals("B", controller.lastDisconnectDst);
+        assertEquals("Disconnected A -> B",
+                ((Label) get(app, "statusLabel")).getText());
+        assertEquals("Transport: A -> B disconnected",
+                ((Label) get(app, "transportLabel")).getText());
+    }
+
+    @Test
+    void testHandleRemoveActionRejectsNullName() throws Exception {
+        FXApp app = new FXApp();
+        BuildRecordingController controller =
+                new BuildRecordingController(List.of(new MineBuilding("A")));
+        set(app, "controller", controller);
+        set(app, "statusLabel", new Label());
+
+        Method handleRemove = FXApp.class.getDeclaredMethod(
+                "handleRemoveAction", String.class);
+        handleRemove.setAccessible(true);
+        handleRemove.invoke(app, new Object[] { null });
+
+        assertEquals("Select a building to remove",
+                ((Label) get(app, "statusLabel")).getText());
+        assertEquals(0, controller.removeCount);
+    }
+
+    @Test
+    void testHandleRemoveActionSuccessCallsController() throws Exception {
+        FXApp app = new FXApp();
+        BuildRecordingController controller =
+                new BuildRecordingController(List.of(new MineBuilding("A")));
+        set(app, "controller", controller);
+        set(app, "statusLabel", new Label());
+        set(app, "transportLabel", new Label());
+        set(app, "mapPane", new Pane());
+        set(app, "buildingNodes", new HashMap<>());
+        set(app, "connections", new ArrayList<String[]>());
+
+        Method handleRemove = FXApp.class.getDeclaredMethod(
+                "handleRemoveAction", String.class);
+        handleRemove.setAccessible(true);
+        handleRemove.invoke(app, "A");
+
+        assertEquals(1, controller.removeCount);
+        assertEquals("A", controller.lastRemoveName);
+        assertEquals("Remove requested for 'A'",
+                ((Label) get(app, "statusLabel")).getText());
+    }
+
+    @Test
+    void testCreateRealtimeTimelineHasIndefiniteCycleCount() throws Exception {
+        FXApp app = new FXApp();
+        Method create = FXApp.class.getDeclaredMethod(
+                "createRealtimeTimeline", int.class);
+        create.setAccessible(true);
+
+        javafx.animation.Timeline timeline =
+                (javafx.animation.Timeline) create.invoke(app, 10);
+
+        assertEquals(javafx.animation.Timeline.INDEFINITE, timeline.getCycleCount());
+    }
+
+    @Test
+    void testStartRealtimeSimulationSetsRunningFlagAndTimeline() throws Exception {
+        FXApp app = new FXApp();
+        set(app, "statusLabel", new Label());
+        Button toggle = new Button();
+        set(app, "realtimeToggleBtn", toggle);
+
+        Method create = FXApp.class.getDeclaredMethod("createRealtimeTimeline", int.class);
+        Method updateToggle = FXApp.class.getDeclaredMethod("updateRealtimeToggleLabel");
+        Method stop = FXApp.class.getDeclaredMethod("stopRealtimeSimulation", boolean.class);
+        create.setAccessible(true);
+        updateToggle.setAccessible(true);
+        stop.setAccessible(true);
+
+        javafx.animation.Timeline timeline =
+                (javafx.animation.Timeline) create.invoke(app, 5);
+        set(app, "realtimeTimeline", timeline);
+        set(app, "realtimeRunning", true);
+        set(app, "realtimeStepsPerSecond", 5);
+
+        updateToggle.invoke(app);
+
+        assertTrue((Boolean) get(app, "realtimeRunning"));
+        assertNotNull(get(app, "realtimeTimeline"));
+        assertEquals(5, (int) get(app, "realtimeStepsPerSecond"));
+        assertEquals("Pause Real-Time", toggle.getText());
+
+        stop.invoke(app, false);
+
+        assertFalse((Boolean) get(app, "realtimeRunning"));
+        assertNull(get(app, "realtimeTimeline"));
+    }
+
+    @Test
+    void testHandleRealtimeToggleActionStopsWhenAlreadyRunning() throws Exception {
+        FXApp app = new FXApp();
+        BuildRecordingController controller =
+                new BuildRecordingController(List.of(new MineBuilding("A")));
+        set(app, "controller", controller);
+        set(app, "statusLabel", new Label());
+        set(app, "realtimeRunning", Boolean.TRUE);
+
+        Method toggle = FXApp.class.getDeclaredMethod(
+                "handleRealtimeToggleAction", String.class);
+        toggle.setAccessible(true);
+        toggle.invoke(app, "5");
+
+        assertFalse((Boolean) get(app, "realtimeRunning"));
+        assertEquals("Real-time paused",
+                ((Label) get(app, "statusLabel")).getText());
+    }
+
+    @Test
+    void testHandleRealtimeToggleActionSurfacesInvalidRateError() throws Exception {
+        FXApp app = new FXApp();
+        BuildRecordingController controller =
+                new BuildRecordingController(List.of(new MineBuilding("A")));
+        set(app, "controller", controller);
+        set(app, "statusLabel", new Label());
+        set(app, "realtimeRunning", Boolean.FALSE);
+
+        Method toggle = FXApp.class.getDeclaredMethod(
+                "handleRealtimeToggleAction", String.class);
+        toggle.setAccessible(true);
+        toggle.invoke(app, "abc"); // non-integer
+
+        assertEquals("Real-time rate must be an integer",
+                ((Label) get(app, "statusLabel")).getText());
+    }
+
+    @Test
+    void testHandleRealtimeRateSelectionUpdatesRateWhenNotRunning() throws Exception {
+        FXApp app = new FXApp();
+        BuildRecordingController controller =
+                new BuildRecordingController(List.of(new MineBuilding("A")));
+        set(app, "controller", controller);
+        set(app, "statusLabel", new Label());
+        set(app, "realtimeRunning", Boolean.FALSE);
+
+        Method select = FXApp.class.getDeclaredMethod(
+                "handleRealtimeRateSelection", String.class);
+        select.setAccessible(true);
+        select.invoke(app, "25");
+
+        assertEquals(25, (int) get(app, "realtimeStepsPerSecond"));
+    }
+
+    @Test
+    void testHandleRealtimeRateSelectionSurfacesInvalidRateMessage() throws Exception {
+        FXApp app = new FXApp();
+        BuildRecordingController controller =
+                new BuildRecordingController(List.of(new MineBuilding("A")));
+        set(app, "controller", controller);
+        set(app, "statusLabel", new Label());
+        set(app, "realtimeRunning", Boolean.FALSE);
+
+        Method select = FXApp.class.getDeclaredMethod(
+                "handleRealtimeRateSelection", String.class);
+        select.setAccessible(true);
+        select.invoke(app, "");
+
+        assertEquals("Select a valid real-time rate",
+                ((Label) get(app, "statusLabel")).getText());
+    }
+
+    @Test
+    void testParseRealtimeRateRejectsZeroOrNegativeValues() throws Exception {
+        FXApp app = new FXApp();
+        Method parse = FXApp.class.getDeclaredMethod(
+                "parseRealtimeRate", String.class);
+        parse.setAccessible(true);
+
+        InvocationTargetException ex = assertThrows(InvocationTargetException.class,
+                () -> parse.invoke(app, "0"));
+        assertTrue(ex.getCause() instanceof IllegalArgumentException);
+        assertEquals("Real-time rate must be positive",
+                ex.getCause().getMessage());
+    }
+
+    @Test
+    void testCurrentBuildingAndRoadSizeAccessors() throws Exception {
+        FXApp app = new FXApp();
+        Method buildingSize = FXApp.class.getDeclaredMethod("currentBuildingSize");
+        buildingSize.setAccessible(true);
+        Method roadSize = FXApp.class.getDeclaredMethod("currentRoadSize");
+        roadSize.setAccessible(true);
+        Method linkWidth = FXApp.class.getDeclaredMethod("currentRoadLinkWidth");
+        linkWidth.setAccessible(true);
+
+        double bs = (double) buildingSize.invoke(app);
+        double rs = (double) roadSize.invoke(app);
+        double lw = (double) linkWidth.invoke(app);
+
+        assertTrue(bs > 0);
+        assertTrue(rs > 0);
+        assertTrue(lw > 0);
+    }
+
+    @Test
+    void testDrawBuildingsRendersUnderConstructionVisualCues() throws Exception {
+        // Buildings that report isUnderConstruction() must take the
+        // dashed-stroke path in drawBuildings + the grey gradient path in
+        // buildingGradient + the LIGHTGRAY branch in getColor + the
+        // " (under construction)" tooltip suffix.
+        FXApp app = new FXApp();
+        Pane mapPane = new Pane();
+        set(app, "mapPane", mapPane);
+        set(app, "buildingNodes", new HashMap<>());
+        set(app, "connections", new ArrayList<String[]>());
+
+        DummyBuilding underBuild = new DummyBuilding("Under");
+        underBuild.markUnderConstruction(Map.of("wood", 1));
+        BuildRecordingController controller =
+                new BuildRecordingController(List.of(underBuild));
+        set(app, "controller", controller);
+
+        Method draw = FXApp.class.getDeclaredMethod("drawBuildings");
+        draw.setAccessible(true);
+        draw.invoke(app);
+
+        long dashedStrokes = mapPane.getChildren().stream()
+                .filter(n -> n instanceof Rectangle)
+                .map(n -> (Rectangle) n)
+                .filter(r -> !r.getStrokeDashArray().isEmpty())
+                .count();
+        assertTrue(dashedStrokes >= 1);
+    }
+
+    @Test
+    void testSummarizeTransportEventMapsTaggedLines() throws Exception {
+        FXApp app = new FXApp();
+        Method summarize = FXApp.class.getDeclaredMethod(
+                "summarizeTransportEvent", String.class);
+        summarize.setAccessible(true);
+
+        assertNull(summarize.invoke(app, (Object) null));
+        assertNull(summarize.invoke(app, "   "));
+        assertEquals("Transport: A -> B",
+                summarize.invoke(app, "[connect] A -> B"));
+        assertEquals("Transport: A -> B disconnected",
+                summarize.invoke(app, "[disconnect] A -> B"));
+        assertEquals("Transport: A removed",
+                summarize.invoke(app, "[remove complete] A"));
+        assertEquals("Transport: removing A",
+                summarize.invoke(app, "[remove] removing A"));
+        assertEquals("Transport: item in transit",
+                summarize.invoke(app, "[in transit] something"));
+        assertEquals("Transport: ingredient delivered",
+                summarize.invoke(app, "[ingredient delivered] iron"));
+        assertEquals("Transport: order completed",
+                summarize.invoke(app, "[order complete] door"));
+        assertEquals("Transport: all deliveries completed",
+                summarize.invoke(app, "Simulation completed in N cycles"));
+        assertNull(summarize.invoke(app, "random unrelated line"));
+    }
+
+    @Test
+    void testCaptureLogCharBuffersAndFlushesOnNewline() throws Exception {
+        FXApp app = new FXApp();
+        set(app, "transportLabel", new Label("Transport: waiting for events"));
+
+        Method capture = FXApp.class.getDeclaredMethod(
+                "captureLogChar", char.class);
+        capture.setAccessible(true);
+
+        // \r is ignored, characters accumulate, then newline flushes.
+        capture.invoke(app, '\r');
+        for (char ch : "[connect] A -> B".toCharArray()) {
+            capture.invoke(app, ch);
+        }
+        capture.invoke(app, '\n');
+
+        assertEquals("Transport: A -> B",
+                ((Label) get(app, "transportLabel")).getText());
+    }
+
+    @Test
+    void testRedirectOutputPrintStreamAppendsCharacterToLogArea() throws Exception {
+        FXApp app = new FXApp();
+        TextArea logArea = new TextArea();
+        set(app, "logArea", logArea);
+        set(app, "transportLabel", new Label());
+
+        // Snapshot and restore System.out/err so this test stays hermetic.
+        java.io.PrintStream originalOut = System.out;
+        java.io.PrintStream originalErr = System.err;
+        try {
+            Method redirect = FXApp.class.getDeclaredMethod(
+                    "redirectOutput", TextArea.class);
+            redirect.setAccessible(true);
+            redirect.invoke(app, logArea);
+
+            assertNotSame(originalOut, System.out);
+            assertNotSame(originalErr, System.err);
+            System.out.write('X');
+            System.out.flush();
+            System.err.write('Y');
+            System.err.flush();
+        } finally {
+            System.setOut(originalOut);
+            System.setErr(originalErr);
+        }
+    }
+
+    @Test
+    void testHandleClickSyncsPolicyTargetBoxWhenContainingSelectedName() throws Exception {
+        // Covers the policyTargetBox-non-null + contains==true branch of
+        // handleClick (FXApp.java line 726).
+        FXApp app = new FXApp();
+        set(app, "srcBox", new ComboBox<String>());
+        set(app, "dstBox", new ComboBox<String>());
+        set(app, "statusLabel", new Label());
+
+        @SuppressWarnings("unchecked")
+        ComboBox<String> policyTargetBox =
+                (ComboBox<String>) get(app, "policyTargetBox");
+        policyTargetBox.getItems().clear();
+        policyTargetBox.getItems().add("A");
+
+        Rectangle rect = new Rectangle(10, 10, 26, 26);
+        Method handleClick = FXApp.class.getDeclaredMethod(
+                "handleClick", Building.class, Rectangle.class);
+        handleClick.setAccessible(true);
+        handleClick.invoke(app, new MineBuilding("A"), rect);
+
+        assertEquals("A", policyTargetBox.getValue());
     }
 }

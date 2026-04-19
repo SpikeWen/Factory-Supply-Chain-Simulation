@@ -804,4 +804,77 @@ class ProductionSimulationTest {
         assertTrue(handleFactory.usesDefaultRequestPolicy());
         assertTrue(handleFactory.usesDefaultSourcePolicy());
     }
+
+    // ---------------------------------------------------------------------
+    // Coverage for per-building / bulk policy helpers that were not
+    // exercised elsewhere.
+    // ---------------------------------------------------------------------
+
+    @Test
+    void testSetRequestPolicyForBuildingReturnsFalseWhenBuildingUnknown() {
+        assertFalse(sim.setRequestPolicyForBuilding("Ghost", RequestPolicy.SJF));
+    }
+
+    @Test
+    void testSetSourcePolicyForBuildingReturnsFalseWhenBuildingUnknown() {
+        assertFalse(sim.setSourcePolicyForBuilding("Ghost", SourcePolicy.SIMPLE_LAT));
+    }
+
+    @Test
+    void testResetRequestPolicyForBuildingReturnsFalseWhenBuildingUnknown() {
+        assertFalse(sim.resetRequestPolicyForBuilding("Ghost"));
+    }
+
+    @Test
+    void testResetSourcePolicyForBuildingReturnsFalseWhenBuildingUnknown() {
+        assertFalse(sim.resetSourcePolicyForBuilding("Ghost"));
+    }
+
+    @Test
+    void testSetAllRequestPoliciesAppliesToEveryBuilding() {
+        sim.setAllRequestPolicies(RequestPolicy.READY);
+
+        assertEquals(RequestPolicy.READY, ironMine.getRequestPolicy());
+        assertEquals(RequestPolicy.READY, handleFactory.getRequestPolicy());
+        assertFalse(ironMine.usesDefaultRequestPolicy());
+        assertFalse(handleFactory.usesDefaultRequestPolicy());
+    }
+
+    @Test
+    void testSetAllSourcePoliciesAppliesToEveryBuilding() {
+        sim.setAllSourcePolicies(SourcePolicy.RECURSIVE_LAT);
+
+        assertEquals(SourcePolicy.RECURSIVE_LAT, ironMine.getSourcePolicy());
+        assertEquals(SourcePolicy.RECURSIVE_LAT, handleFactory.getSourcePolicy());
+        assertFalse(ironMine.usesDefaultSourcePolicy());
+        assertFalse(handleFactory.usesDefaultSourcePolicy());
+    }
+
+    @Test
+    void testResetAllRequestPoliciesToDefaultReplacesExplicitChoices() {
+        sim.setRequestPolicyForBuilding("M", RequestPolicy.SJF);
+        sim.setRequestPolicyForBuilding("Ha", RequestPolicy.READY);
+        sim.setDefaultRequestPolicy(RequestPolicy.FIFO);
+
+        sim.resetAllRequestPoliciesToDefault();
+
+        assertEquals(RequestPolicy.FIFO, ironMine.getRequestPolicy());
+        assertEquals(RequestPolicy.FIFO, handleFactory.getRequestPolicy());
+        assertTrue(ironMine.usesDefaultRequestPolicy());
+        assertTrue(handleFactory.usesDefaultRequestPolicy());
+    }
+
+    @Test
+    void testResetAllSourcePoliciesToDefaultReplacesExplicitChoices() {
+        sim.setSourcePolicyForBuilding("M", SourcePolicy.SIMPLE_LAT);
+        sim.setSourcePolicyForBuilding("Ha", SourcePolicy.RECURSIVE_LAT);
+        sim.setDefaultSourcePolicy(SourcePolicy.QLEN);
+
+        sim.resetAllSourcePoliciesToDefault();
+
+        assertEquals(SourcePolicy.QLEN, ironMine.getSourcePolicy());
+        assertEquals(SourcePolicy.QLEN, handleFactory.getSourcePolicy());
+        assertTrue(ironMine.usesDefaultSourcePolicy());
+        assertTrue(handleFactory.usesDefaultSourcePolicy());
+    }
 }

@@ -438,6 +438,22 @@ public void testConnectInvalid() {
     assertTrue(out.toString().contains("Error: building 'Missing' not found."));
   }
 
+  @Test
+  public void testSetSourcePolicyDefaultOnWildcardResetsEveryBuilding() {
+    // Covers the useDefaultPolicy==true branch of the source-policy
+    // ternary that was previously not exercised (policy keyword "default"
+    // rather than a named policy).
+    ProductionSimulation sim = createPolicySimulation();
+    sim.setSourcePolicyForBuilding("F", SourcePolicy.RECURSIVE_LAT);
+    CommandProcessor cp = new CommandProcessor(sim);
+
+    cp.execute("set policy source default on *");
+
+    assertEquals(SourcePolicy.QLEN, sim.getBuildings().get(0).getSourcePolicy());
+    assertEquals(SourcePolicy.QLEN, sim.getBuildings().get(1).getSourcePolicy());
+    assertTrue(sim.getBuildings().get(1).usesDefaultSourcePolicy());
+  }
+
   private ProductionSimulation createPolicySimulation() {
     HashMap<String, Recipe> recipes = new HashMap<>();
     Recipe oreRecipe = new Recipe("ore", new HashMap<>(), 1);

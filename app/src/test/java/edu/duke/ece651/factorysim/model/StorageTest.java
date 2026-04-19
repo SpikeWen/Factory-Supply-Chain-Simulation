@@ -401,4 +401,78 @@ class StorageTest {
 
         assertEquals(sizeBefore, storage.getQueueSize());
     }
+
+    // ---------------------------------------------------------------------
+    // Coverage for Storage.java edge paths
+    // ---------------------------------------------------------------------
+
+    @Test
+    void testSimpleLatencyScoreFallsBackToSuperWhenStockEmpty() {
+        // No stock: the stock-based shortcut should not apply,
+        // so Storage must defer to Building's queue-latency computation.
+        Building.PlanningState state = new Building.PlanningState();
+
+        int score = storage.getSimpleLatencyScore("bolt", state);
+
+        // Queue is empty → total queued latency 0 → super returns 0.
+        assertEquals(0, score);
+
+        int[] counter = { 0 };
+        storage.processRequest("bolt", requester, counter, 0, 0, out);
+        Building.PlanningState fresh = new Building.PlanningState();
+        int scoreAfter = storage.getSimpleLatencyScore("bolt", fresh);
+
+        // With one waiting request, fallback should still return a
+        // non-negative queue-based score (not the -stock shortcut).
+        assertTrue(scoreAfter >= 0, "fallback score should be non-negative, was " + scoreAfter);
+    }
+
+    @Test
+    void testEstimateMarksResultUnreachableWhenNoSourceCanProduce() {
+        // A mine for a different item can never satisfy "bolt", so the
+        // storage's recursive estimator should report unreachable.
+        Mine wrongMine = new Mine("WrongMine",
+                new Recipe("gear", new HashMap<>(), 1));
+        Storage lonely = new Storage("Lonely", "bolt", 4, 1.0, List.of(wrongMine));
+
+        Building.EstimateResult result = lonely.estimateProductionLatency(
+                "bolt", new Building.PlanningState(), new java.util.HashSet<>());
+
+        assertTrue(result.isUnreachable());
+    }
+
+    @Test
+    void testEstimateUnitLatencyFallsBackToOneWhenSourceHasNoRecipe() {
+        // Chain two storages so the outer one's "source" is another Storage
+        // whose getRecipeFor(...) always returns null.  estimateUnitLatency
+        // should therefore hit the `return 1` fallback rather than using a
+        // source recipe's latency.
+        Storage upstream = new Storage("Upstream", "bolt", 4, 1.0, List.of());
+        Storage outer = new Storage("Outer", "bolt", 4, 1.0, List.of(upstream));
+        outer.receiveItem("bolt", 2, 0);
+        outer.onCycleStart(1);
+
+        // At this point stock == 2 and estimateUnitLatency must loop all
+        // sources, find no recipe, and fall back to 1.
+        int score = outer.getSimpleLatencyScore(
+                "bolt", new Building.PlanningState());
+
+        // Score = -estimateUnitLatency * effectiveStock = -1 * 2 = -2.
+        assertEquals(-2, score);
+    }
+
+    @Test
+    void testCanRemoveNowReflectsPendingArrivalsAndEmptyState() {
+        // Freshly-built storage with nothing queued and no stock: safe to
+        // remove immediately.
+        Storage empty = new Storage("Empty", "bolt", 4, 1.0, List.of());
+        assertTrue(empty.canRemoveNow());
+
+        // Scheduling a future arrival populates arrivalsByCycle, which must
+        // flip canRemoveNow back to false even though stockCount is still 0
+        // and no orders are queued.  This exercises the arrivalsByCycle
+        // short-circuit in Storage.canRemoveNow().
+        empty.receiveItem("bolt", 1, 10);
+        assertFalse(empty.canRemoveNow());
+    }
 }

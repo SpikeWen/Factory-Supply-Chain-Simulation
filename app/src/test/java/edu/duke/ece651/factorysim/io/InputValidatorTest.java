@@ -756,6 +756,50 @@ class InputValidatorTest {
                 ex.getMessage());
     }
 
+    @Test
+    void test_validate_buildableStorageWithNullCapacityRejected() {
+        // Covers the requireNotNull(capacity) throw path in the isStorage()
+        // branch of validateBuildableTypes.
+        Recipe wood = new Recipe("wood", new HashMap<>(), 1);
+        BuildableBuildingType storage = new BuildableBuildingType(
+                "StorageType", "storage", List.of(), null, "wood", null, 1.0, List.of());
+        ProductionDefinition def = new ProductionDefinition(
+                List.of(wood), List.of(), List.of(storage), List.of(), List.of());
+
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+                () -> validator.validate(def));
+        assertTrue(ex.getMessage().contains("buildable storage capacity"));
+    }
+
+    @Test
+    void test_validate_buildableStorageWithNullPriorityRejected() {
+        // Covers the requireNotNull(priority) throw path in the isStorage()
+        // branch of validateBuildableTypes.
+        Recipe wood = new Recipe("wood", new HashMap<>(), 1);
+        BuildableBuildingType storage = new BuildableBuildingType(
+                "StorageType", "storage", List.of(), null, "wood", 5, null, List.of());
+        ProductionDefinition def = new ProductionDefinition(
+                List.of(wood), List.of(), List.of(storage), List.of(), List.of());
+
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+                () -> validator.validate(def));
+        assertTrue(ex.getMessage().contains("buildable storage priority"));
+    }
+
+    @Test
+    void test_validate_buildableStorageHappyPathRunsAllChecks() {
+        // Drives the whole isStorage() block with all checks passing so the
+        // recipe-exists / capacity>0 / priority>0 false-branches are all taken.
+        Recipe wood = new Recipe("wood", new HashMap<>(), 1);
+        BuildableBuildingType storage = new BuildableBuildingType(
+                "WoodStorageOK", "storage", List.of(), null, "wood", 4, 2.5,
+                List.of(new CostItem("wood", 2)));
+        ProductionDefinition def = new ProductionDefinition(
+                List.of(wood), List.of(), List.of(storage), List.of(), List.of());
+
+        assertDoesNotThrow(() -> validator.validate(def));
+    }
+
     private ProductionDefinition makeValidDefinition() {
         Map<String, Integer> doorIngredients = new HashMap<>();
         doorIngredients.put("wood", 1);
