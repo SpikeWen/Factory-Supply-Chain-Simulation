@@ -220,4 +220,36 @@ public class BuildingTest {
     assertTrue(buf.toString().contains("Selecting 1"));
   }
 
+  @Test
+  public void testReadyAndSjfPoliciesHandleNoReadyOrders() {
+    Map<String, Integer> ingredients = new HashMap<>();
+    ingredients.put("iron", 1);
+    Recipe recipe = new Recipe("tool", ingredients, 3);
+    Map<String, Recipe> registry = new HashMap<>();
+    registry.put("tool", recipe);
+    Factory factory = new Factory("F",
+            new FactoryType("T", List.of("tool")),
+            List.of(),
+            registry);
+    factory.orderQueue.add(new Order(0, "tool", null, ingredients, 3));
+    ByteArrayOutputStream buf = new ByteArrayOutputStream();
+    PrintStream ps = new PrintStream(buf);
+
+    factory.setExplicitRequestPolicy(RequestPolicy.READY);
+    factory.tryStartWork(1, 2, ps);
+    assertEquals(null, factory.currentWork);
+
+    factory.setExplicitRequestPolicy(RequestPolicy.SJF);
+    factory.tryStartWork(2, 2, ps);
+    assertEquals(null, factory.currentWork);
+  }
+
+  @Test
+  public void testRequestPolicyRejectsUnknownName() {
+    IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+            () -> RequestPolicy.fromName("not-a-policy"));
+
+    assertEquals("Unknown request policy: not-a-policy", exception.getMessage());
+  }
+
 }

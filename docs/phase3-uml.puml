@@ -1,0 +1,337 @@
+@startuml
+title ECE 651 Factory Simulation - Phase 3 Class UML
+
+skinparam classAttributeIconSize 0
+skinparam linetype ortho
+hide empty members
+
+package "edu.duke.ece651.factorysim" {
+  class App {
+    + main(args: String[]): void
+  }
+}
+
+package "cli" {
+  class Main {
+    + main(args: String[]): void
+  }
+
+  class CommandProcessor {
+    - controller: SimulationController
+    + run(in: Scanner): void
+  }
+}
+
+package "gui" {
+  class FXApp {
+    - controller: SimulationController
+    - realtimeTimeline: Timeline
+    - realtimeRunning: boolean
+    + start(stage: Stage): void
+    # buildUI(stage: Stage): void
+    - handleBuildAction(...): void
+    - handleConnectAction(src, dst): void
+    - handleDisconnectAction(src, dst): void
+    - handleRemoveAction(name): void
+    - handleApplyPolicyAction(...): void
+    - handleRealtimeToggleAction(rate): void
+  }
+}
+
+package "controller" {
+  class SimulationController {
+    - simulation: Simulation
+    + request(item, building): void
+    + step(n: int): void
+    + finish(): void
+    + connect(src, dst): void
+    + disconnect(src, dst): void
+    + removeBuilding(name): void
+    + buildBuilding(name, typeName, x, y): void
+    + setRequestPolicy(...): boolean
+    + setSourcePolicy(...): boolean
+    + getBuildings(): List<Building>
+    + getRoads(): List<Road>
+    + getBuildableBuildingTypes(): List<BuildableBuildingType>
+  }
+}
+
+package "simulation" {
+  interface Simulation {
+    + request(item, buildingName): void
+    + step(n: int): void
+    + finish(): void
+    + connect(src, dst): void
+    + disconnect(src, dst): void
+    + removeBuilding(name): void
+    + getCurrentCycle(): int
+  }
+
+  class ProductionSimulation {
+    - buildings: List<Building>
+    - recipeRegistry: Map<String, Recipe>
+    - world: World
+    - buildableTypes: Map<String, BuildableBuildingType>
+    - roadCost: List<CostItem>
+    - defaultRequestPolicy: RequestPolicy
+    - defaultSourcePolicy: SourcePolicy
+    - transitLatencyMap: Map<String, Map<String, Integer>>
+    - pendingRoadConnections: List<PendingRoadConnection>
+    + request(item, buildingName): void
+    + step(n: int): void
+    + finish(): void
+    + connect(src, dst): void
+    + disconnect(src, dst): void
+    + removeBuilding(name): void
+    + buildBuilding(name, typeName, x, y): void
+    + setDefaultRequestPolicy(policy): void
+    + setDefaultSourcePolicy(policy): void
+    + setRequestPolicyForBuilding(name, policy): boolean
+    + setSourcePolicyForBuilding(name, policy): boolean
+    + getBuildings(): List<Building>
+    + getRoads(): List<Road>
+    + getTransitLatencyBetween(src, dst): int
+  }
+
+  class World {
+    - grid: Map<String, String>
+    - roads: Map<String, Road>
+    - buildingPositions: Map<String, int[]>
+    + placeBuilding(x, y, name): void
+    + isOccupied(x, y): boolean
+    + addConnection(srcX, srcY, dstX, dstY): int
+    + countNewRoadTilesForConnection(...): int
+    + cleanupUnusedRoads(remainingPairs): Map<String, Integer>
+    + removeBuildingFromGrid(name): void
+    + getRoads(): Collection<Road>
+  }
+}
+
+package "io" {
+  class JsonConfigLoader {
+    - inputValidator: InputValidator
+    - legacyBuildingPlacer: LegacyBuildingPlacer
+    - simulationAssembler: SimulationAssembler
+    + load(filePath): ProductionDefinition
+    + loadSimulation(filePath, out): ProductionSimulation
+  }
+
+  class InputValidator {
+    + validate(definition): void
+  }
+
+  class SimulationAssembler {
+    + assemble(definition, out): ProductionSimulation
+  }
+
+  class LegacyBuildingPlacer {
+    + apply(buildings): List<BuildingDefinition>
+  }
+}
+
+package "model" {
+  abstract class Building {
+    # name: String
+    # sources: List<Building>
+    # orderQueue: LinkedList<Order>
+    # storage: Map<String, Integer>
+    # currentWork: Order
+    # x: int
+    # y: int
+    - underConstruction: boolean
+    - constructionCost: Map<String, Integer>
+    - pendingRemoval: boolean
+    - requestPolicy: RequestPolicy
+    - sourcePolicy: SourcePolicy
+    + canProduce(itemName): boolean
+    + getRecipeFor(itemName): Recipe
+    + processRequest(...): void
+    + tryStartWork(...): void
+    + tickWork(): Order
+    + markUnderConstruction(cost): void
+    + completeConstruction(): void
+    + markPendingRemoval(): void
+    + canRemoveNow(): boolean
+    + setExplicitRequestPolicy(policy): void
+    + setExplicitSourcePolicy(policy): void
+  }
+
+  class Factory {
+    - type: FactoryType
+    - recipeRegistry: Map<String, Recipe>
+    + canProduce(itemName): boolean
+    + getRecipeFor(itemName): Recipe
+    + processRequest(...): void
+  }
+
+  class Mine {
+    - recipe: Recipe
+    + canProduce(itemName): boolean
+    + getRecipeFor(itemName): Recipe
+    + processRequest(...): void
+  }
+
+  class Storage {
+    - storedItem: String
+    - capacity: int
+    - priority: double
+    - stockCount: int
+    - outstandingSourceRequests: int
+    + canProduce(itemName): boolean
+    + receiveItem(itemName, count, cycle): void
+    + performCycleMaintenance(...): void
+    + canRemoveNow(): boolean
+  }
+
+  class ProductionDefinition {
+    - recipes: List<Recipe>
+    - factoryTypes: List<FactoryType>
+    - buildableBuildingTypes: List<BuildableBuildingType>
+    - buildings: List<BuildingDefinition>
+    - roadCost: List<CostItem>
+    + buildRecipeRegistry(): Map<String, Recipe>
+    + buildBuildings(recipeRegistry): List<Building>
+  }
+
+  class BuildingDefinition {
+    - name: String
+    - typeName: String
+    - mineOutput: String
+    - stores: String
+    - capacity: Integer
+    - priority: Double
+    - x: int
+    - y: int
+    - sources: List<String>
+  }
+
+  class BuildableBuildingType {
+    - name: String
+    - kind: String
+    - recipeNames: List<String>
+    - mineOutput: String
+    - stores: String
+    - capacity: Integer
+    - priority: Double
+    - cost: List<CostItem>
+    + isFactory(): boolean
+    + isMine(): boolean
+    + isStorage(): boolean
+  }
+
+  class FactoryType {
+    - name: String
+    - recipeNames: List<String>
+  }
+
+  class Recipe {
+    - output: String
+    - ingredients: Map<String, Integer>
+    - latency: int
+    + isRawResource(): boolean
+  }
+
+  class Order {
+    - orderNum: int
+    - itemName: String
+    - requester: Building
+    - ingredients: Map<String, Integer>
+    - latency: int
+    - remainingLatency: int
+    + isReady(storage): boolean
+    + tick(): boolean
+  }
+
+  class Road {
+    - x: int
+    - y: int
+    - exits: Set<String>
+    + addExit(toX, toY): void
+    + hasExitTo(toX, toY): boolean
+  }
+
+  class CostItem {
+    - item: String
+    - count: int
+  }
+
+  class RequestPolicy {
+    + FIFO: RequestPolicy
+    + READY: RequestPolicy
+    + SJF: RequestPolicy
+    + fromName(rawName): RequestPolicy
+  }
+
+  class SourcePolicy {
+    + QLEN: SourcePolicy
+    + SIMPLE_LAT: SourcePolicy
+    + RECURSIVE_LAT: SourcePolicy
+    + fromName(rawName): SourcePolicy
+  }
+}
+
+App --> Main
+Main --> CommandProcessor
+CommandProcessor --> SimulationController
+FXApp --> SimulationController
+SimulationController --> Simulation
+SimulationController ..> ProductionSimulation : phase-3 operations
+
+Simulation <|.. ProductionSimulation
+ProductionSimulation *-- World
+ProductionSimulation o-- "many" Building
+ProductionSimulation o-- "many" BuildableBuildingType
+ProductionSimulation o-- "many" CostItem : roadCost
+ProductionSimulation --> RequestPolicy
+ProductionSimulation --> SourcePolicy
+
+World o-- "many" Road
+
+Building <|-- Factory
+Building <|-- Mine
+Building <|-- Storage
+Building o-- "many" Order
+Building --> RequestPolicy
+Building --> SourcePolicy
+Building --> "many" Building : sources
+
+Factory --> FactoryType
+Factory --> Recipe
+Mine --> Recipe
+Storage --> Order
+Order --> Building : requester
+
+ProductionDefinition o-- "many" Recipe
+ProductionDefinition o-- "many" FactoryType
+ProductionDefinition o-- "many" BuildingDefinition
+ProductionDefinition o-- "many" BuildableBuildingType
+ProductionDefinition o-- "many" CostItem
+BuildableBuildingType o-- "many" CostItem
+
+JsonConfigLoader --> InputValidator
+JsonConfigLoader --> LegacyBuildingPlacer
+JsonConfigLoader --> SimulationAssembler
+JsonConfigLoader --> ProductionDefinition
+SimulationAssembler --> ProductionDefinition
+SimulationAssembler --> ProductionSimulation
+SimulationAssembler --> Building
+InputValidator --> ProductionDefinition
+LegacyBuildingPlacer --> BuildingDefinition
+
+note right of ProductionSimulation
+Phase 3 responsibilities:
+- policies
+- build buildings
+- building/road construction cost
+- complex disconnect cleanup
+- remove buildings
+end note
+
+note right of FXApp
+GUI supports:
+- build/remove/connect/disconnect
+- policies
+- real-time stepping
+end note
+
+@enduml
