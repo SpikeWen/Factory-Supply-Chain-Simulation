@@ -135,6 +135,14 @@ public class Storage extends Building {
         return getWaitingRequestCount();
     }
 
+    @Override
+    public int getTotalQueuedLatency() {
+        if (stockCount > 0) {
+            return -estimateUnitLatency() * stockCount;
+        }
+        return super.getTotalQueuedLatency();
+    }
+
     /**
      * {@inheritDoc}
      *
@@ -146,19 +154,6 @@ public class Storage extends Building {
         return Collections.emptyList();
     }
 
-    /**
-     * {@inheritDoc}
-     *
-     * <p>
-     * Requests ship next cycle from stock; otherwise they queue and trigger
-     * a source request.
-     */
-    /**
-     * {@inheritDoc}
-     *
-     * <p>Storage pending removal does not accept requests for new items to store,
-     * but still fulfils requests to retrieve items already in stock.
-     */
     @Override
     public boolean canRemoveNow() {
         return orderQueue.isEmpty()
@@ -167,6 +162,13 @@ public class Storage extends Building {
                 && outstandingSourceRequests == 0;
     }
 
+    /**
+     * {@inheritDoc}
+     *
+     * <p>
+     * Requests ship next cycle from stock; otherwise they queue and trigger
+     * a source request.
+     */
     @Override
     public void processRequest(String itemName, Building requester,
             int[] counter, int cycleNum,
@@ -350,7 +352,7 @@ public class Storage extends Building {
      */
     private void requestOneFromSource(int[] counter, int cycleNum,
             int verbosity, PrintStream out) {
-        Building source = selectSource(storedItem);
+        Building source = selectSourceWithScores(storedItem).getSelectedSource();
         if (source == null) {
             return;
         }
@@ -368,5 +370,59 @@ public class Storage extends Building {
         double numerator = (double) capacity * (double) capacity;
         double denominator = remainingSpace * priority;
         return Math.max(1, (int) Math.ceil(numerator / denominator));
+    }
+
+    @Override
+    protected int getSimpleLatencyScore(String itemName, PlanningState state) {
+        int effectiveStock = getEffectiveStock(state);
+        if (effectiveStock > 0) {
+            return -estimateUnitLatency() * effectiveStock;
+        }
+        return super.getSimpleLatencyScore(itemName, state);
+    }
+
+    @Override
+    protected int getEstimatedQueueSize(PlanningState state) {
+        int effectiveStock = getEffectiveStock(state);
+        if (effectiveStock > 0) {
+            return -effectiveStock;
+        }
+        return getWaitingRequestCount() + state.getAddedQueueCount(this);
+    }
+
+    @Override
+    protected EstimateResult estimateProductionLatency(String itemName,
+            PlanningState state, java.util.Set<String> visiting) {
+        if (!storedItem.equals(itemName) || isUnderConstruction()) {
+            return EstimateResult.unreachable(state);
+        }
+
+        PlanningState nextState = state.copy();
+        if (getEffectiveStock(nextState) > 0) {
+            nextState.reserveStock(this);
+            return new EstimateResult(0, nextState);
+        }
+
+        SourceEstimateDecision decision = selectSourceForEstimate(itemName, nextState, visiting);
+        if (decision.getSelectedResult().isUnreachable()) {
+            return EstimateResult.unreachable(state);
+        }
+        nextState = decision.getSelectedResult().getNextState();
+        nextState.addQueuedWork(this, 1);
+        return new EstimateResult(decision.getSelectedResult().getEstimatedLatency(), nextState);
+    }
+
+    private int getEffectiveStock(PlanningState state) {
+        return Math.max(0, stockCount - state.getReservedStock(this));
+    }
+
+    private int estimateUnitLatency() {
+        for (Building source : sources) {
+            Recipe recipe = source.getRecipeFor(storedItem);
+            if (recipe != null) {
+                return recipe.getLatency();
+            }
+        }
+        return 1;
     }
 }

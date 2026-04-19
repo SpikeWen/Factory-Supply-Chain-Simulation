@@ -5,11 +5,19 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import edu.duke.ece651.factorysim.controller.SimulationController;
+import edu.duke.ece651.factorysim.model.RequestPolicy;
+import edu.duke.ece651.factorysim.model.SourcePolicy;
 
 /**
  * Processes command-line input for the factory simulation.
  */
 public class CommandProcessor {
+  private static final Pattern REQUEST_PATTERN = Pattern.compile("request '([^']+)' from '([^']+)'");
+  private static final Pattern CONNECT_PATTERN = Pattern.compile("connect '([^']+)' to '([^']+)'");
+  private static final Pattern BUILD_PATTERN =
+      Pattern.compile("build '([^']+)' as '([^']+)' at (-?\\d+) (-?\\d+)");
+  private static final Pattern SET_POLICY_PATTERN = Pattern.compile(
+      "set policy (request|source) (default|'([^']+)') on (default|\\*|'([^']+)')");
 
   private SimulationController controller;
 
@@ -73,14 +81,17 @@ public class CommandProcessor {
       case "connect":
         handleConnect(trimmed);
         break;
-      case "build":
-        handleBuild(trimmed);
-        break;
       case "disconnect":
         handleDisconnect(trimmed);
         break;
+      case "build":
+        handleBuild(trimmed);
+        break;
       case "remove":
         handleRemove(trimmed);
+        break;
+      case "set":
+        handleSetPolicy(trimmed);
         break;
       default:
         System.out.println("Invalid command. Type 'help' for usage.");
@@ -98,14 +109,15 @@ public class CommandProcessor {
     System.out.println("  disconnect 'SRC' from 'DST'");
     System.out.println("  build 'NAME' as 'TYPE' at X Y");
     System.out.println("  remove 'BUILDING'");
+    System.out.println("  set policy request POLICY on TARGET");
+    System.out.println("  set policy source POLICY on TARGET");
   }
 
   /**
    * Handles the "build" command.
    */
   private void handleBuild(String line) {
-    Pattern p = Pattern.compile("build '(.+)' as '(.+)' at (-?\\d+) (-?\\d+)");
-    Matcher m = p.matcher(line);
+    Matcher m = BUILD_PATTERN.matcher(line);
 
     if (!m.matches()) {
       System.out.println("Invalid build command");
@@ -123,8 +135,7 @@ public class CommandProcessor {
    * Handles the "connect" command.
    */
   private void handleConnect(String line) {
-    Pattern p = Pattern.compile("connect '(.+)' to '(.+)'");
-    Matcher m = p.matcher(line);
+    Matcher m = CONNECT_PATTERN.matcher(line);
 
     if (!m.matches()) {
       System.out.println("Invalid connect command");
@@ -137,11 +148,8 @@ public class CommandProcessor {
     controller.connect(src, dst);
   }
 
-  /**
-   * Handles the "disconnect" command.
-   */
   private void handleDisconnect(String line) {
-    Pattern p = Pattern.compile("disconnect '(.+)' from '(.+)'");
+    Pattern p = Pattern.compile("disconnect '([^']+)' from '([^']+)'");
     Matcher m = p.matcher(line);
 
     if (!m.matches()) {
@@ -152,11 +160,8 @@ public class CommandProcessor {
     controller.disconnect(m.group(1), m.group(2));
   }
 
-  /**
-   * Handles the "remove" command.
-   */
   private void handleRemove(String line) {
-    Pattern p = Pattern.compile("remove '(.+)'");
+    Pattern p = Pattern.compile("remove '([^']+)'");
     Matcher m = p.matcher(line);
 
     if (!m.matches()) {
@@ -195,8 +200,7 @@ public class CommandProcessor {
    * Handles a request command.
    */
   private void handleRequest(String line) {
-    Pattern p = Pattern.compile("request '(.+)' from '(.+)'");
-    Matcher m = p.matcher(line);
+    Matcher m = REQUEST_PATTERN.matcher(line);
 
     if (!m.matches()) {
       System.out.println("Invalid request command");
@@ -207,6 +211,48 @@ public class CommandProcessor {
     String building = m.group(2);
 
     controller.request(item, building);
+  }
+
+  private void handleSetPolicy(String line) {
+    Matcher m = SET_POLICY_PATTERN.matcher(line);
+    if (!m.matches()) {
+      System.out.println("Invalid set policy command");
+      return;
+    }
+
+    String policyType = m.group(1);
+    boolean useDefaultPolicy = "default".equals(m.group(2));
+    String policyName = useDefaultPolicy ? null : m.group(3);
+    boolean quotedTarget = m.group(5) != null;
+    String target = extractPolicyTarget(m.group(4), m.group(5));
+    boolean defaultTarget = !quotedTarget && "default".equals(target);
+    boolean allTargets = !quotedTarget && "*".equals(target);
+
+    try {
+      boolean success;
+      if ("request".equals(policyType)) {
+        RequestPolicy policy = useDefaultPolicy ? null : RequestPolicy.fromName(policyName);
+        success = controller.setRequestPolicy(
+            target, policy, useDefaultPolicy, defaultTarget, allTargets);
+      } else {
+        SourcePolicy policy = useDefaultPolicy ? null : SourcePolicy.fromName(policyName);
+        success = controller.setSourcePolicy(
+            target, policy, useDefaultPolicy, defaultTarget, allTargets);
+      }
+
+      if (!success) {
+        System.out.println("Error: building '" + target + "' not found.");
+      }
+    } catch (IllegalArgumentException e) {
+      System.out.println(e.getMessage());
+    }
+  }
+
+  private String extractPolicyTarget(String rawTarget, String quotedTarget) {
+    if (quotedTarget != null) {
+      return quotedTarget;
+    }
+    return rawTarget;
   }
 
   /**

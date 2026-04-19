@@ -5,7 +5,9 @@ import java.util.List;
 
 import edu.duke.ece651.factorysim.model.Building;
 import edu.duke.ece651.factorysim.model.BuildableBuildingType;
+import edu.duke.ece651.factorysim.model.RequestPolicy;
 import edu.duke.ece651.factorysim.model.Road;
+import edu.duke.ece651.factorysim.model.SourcePolicy;
 import edu.duke.ece651.factorysim.simulation.ProductionSimulation;
 import edu.duke.ece651.factorysim.simulation.Simulation;
 
@@ -13,6 +15,10 @@ import edu.duke.ece651.factorysim.simulation.Simulation;
  * Controller layer between UI (CLI/GUI) and simulation.
  */
 public class SimulationController {
+    private static final String DEFAULT_TARGET = "default";
+    private static final String ALL_TARGET = "*";
+    private static final RequestPolicy INITIAL_REQUEST_POLICY = RequestPolicy.FIFO;
+    private static final SourcePolicy INITIAL_SOURCE_POLICY = SourcePolicy.QLEN;
 
     private final Simulation simulation;
 
@@ -48,6 +54,56 @@ public class SimulationController {
         if (simulation instanceof ProductionSimulation) {
             ((ProductionSimulation) simulation).buildBuilding(name, typeName, x, y);
         }
+    }
+
+    public boolean setRequestPolicy(String target, RequestPolicy policy,
+            boolean useDefaultPolicy, boolean defaultTarget, boolean allTargets) {
+        ProductionSimulation productionSimulation = getProductionSimulation();
+        if (productionSimulation == null) {
+            return false;
+        }
+        if (defaultTarget) {
+            productionSimulation.setDefaultRequestPolicy(
+                    useDefaultPolicy ? INITIAL_REQUEST_POLICY : policy);
+            return true;
+        }
+        if (allTargets) {
+            if (useDefaultPolicy) {
+                productionSimulation.resetAllRequestPoliciesToDefault();
+            } else {
+                productionSimulation.setAllRequestPolicies(policy);
+            }
+            return true;
+        }
+        if (useDefaultPolicy) {
+            return productionSimulation.resetRequestPolicyForBuilding(target);
+        }
+        return productionSimulation.setRequestPolicyForBuilding(target, policy);
+    }
+
+    public boolean setSourcePolicy(String target, SourcePolicy policy,
+            boolean useDefaultPolicy, boolean defaultTarget, boolean allTargets) {
+        ProductionSimulation productionSimulation = getProductionSimulation();
+        if (productionSimulation == null) {
+            return false;
+        }
+        if (defaultTarget) {
+            productionSimulation.setDefaultSourcePolicy(
+                    useDefaultPolicy ? INITIAL_SOURCE_POLICY : policy);
+            return true;
+        }
+        if (allTargets) {
+            if (useDefaultPolicy) {
+                productionSimulation.resetAllSourcePoliciesToDefault();
+            } else {
+                productionSimulation.setAllSourcePolicies(policy);
+            }
+            return true;
+        }
+        if (useDefaultPolicy) {
+            return productionSimulation.resetSourcePolicyForBuilding(target);
+        }
+        return productionSimulation.setSourcePolicyForBuilding(target, policy);
     }
 
     public int getCurrentCycle() {
@@ -114,5 +170,12 @@ public class SimulationController {
       return ((ProductionSimulation) simulation).getBuildableBuildingTypes();
     }
     return new ArrayList<>();
+  }
+
+  private ProductionSimulation getProductionSimulation() {
+    if (simulation instanceof ProductionSimulation) {
+      return (ProductionSimulation) simulation;
+    }
+    return null;
   }
 }

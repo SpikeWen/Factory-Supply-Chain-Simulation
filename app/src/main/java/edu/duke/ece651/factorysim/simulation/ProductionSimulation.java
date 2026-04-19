@@ -17,8 +17,10 @@ import edu.duke.ece651.factorysim.model.FactoryType;
 import edu.duke.ece651.factorysim.model.Mine;
 import edu.duke.ece651.factorysim.model.Order;
 import edu.duke.ece651.factorysim.model.Recipe;
+import edu.duke.ece651.factorysim.model.RequestPolicy;
 import edu.duke.ece651.factorysim.model.Road;
 import edu.duke.ece651.factorysim.model.Storage;
+import edu.duke.ece651.factorysim.model.SourcePolicy;
 
 /**
  * Core runtime for the factory simulation.
@@ -85,8 +87,13 @@ public class ProductionSimulation implements Simulation {
     private String lastConnectMessage = "";
     private boolean lastBuildSucceeded = true;
     private String lastBuildMessage = "";
+    private RequestPolicy defaultRequestPolicy = RequestPolicy.FIFO;
+    private SourcePolicy defaultSourcePolicy = SourcePolicy.QLEN;
 
-//constructors
+    // -----------------------------------------------------------------------
+    // Constructor
+    // -----------------------------------------------------------------------
+
     /**
      * Constructs a ProductionSimulation.
      *
@@ -115,6 +122,8 @@ public class ProductionSimulation implements Simulation {
         this.world = new World();
         for (Building b : this.buildings) {
             world.placeBuilding(b.getX(), b.getY(), b.getName());
+            b.setRequestPolicyToDefault(defaultRequestPolicy);
+            b.setSourcePolicyToDefault(defaultSourcePolicy);
         }
 
         // Plan roads for all source connections defined in the input file.
@@ -125,7 +134,18 @@ public class ProductionSimulation implements Simulation {
         }
     }
 
-//simulation interface
+    public RequestPolicy getDefaultRequestPolicy() {
+        return defaultRequestPolicy;
+    }
+
+    public SourcePolicy getDefaultSourcePolicy() {
+        return defaultSourcePolicy;
+    }
+
+    // -----------------------------------------------------------------------
+    // Simulation interface
+    // -----------------------------------------------------------------------
+
     /**
      * Returns the current simulation cycle number.
      */
@@ -139,6 +159,80 @@ public class ProductionSimulation implements Simulation {
      */
     public void setVerbosity(int level) {
         this.verbosity = level;
+    }
+
+    public void setDefaultRequestPolicy(RequestPolicy policy) {
+        defaultRequestPolicy = policy;
+        for (Building building : buildings) {
+            building.applyDefaultRequestPolicy(policy);
+        }
+    }
+
+    public void setDefaultSourcePolicy(SourcePolicy policy) {
+        defaultSourcePolicy = policy;
+        for (Building building : buildings) {
+            building.applyDefaultSourcePolicy(policy);
+        }
+    }
+
+    public boolean setRequestPolicyForBuilding(String buildingName, RequestPolicy policy) {
+        Building building = findBuilding(buildingName);
+        if (building == null) {
+            return false;
+        }
+        building.setExplicitRequestPolicy(policy);
+        return true;
+    }
+
+    public boolean setSourcePolicyForBuilding(String buildingName, SourcePolicy policy) {
+        Building building = findBuilding(buildingName);
+        if (building == null) {
+            return false;
+        }
+        building.setExplicitSourcePolicy(policy);
+        return true;
+    }
+
+    public boolean resetRequestPolicyForBuilding(String buildingName) {
+        Building building = findBuilding(buildingName);
+        if (building == null) {
+            return false;
+        }
+        building.setRequestPolicyToDefault(defaultRequestPolicy);
+        return true;
+    }
+
+    public boolean resetSourcePolicyForBuilding(String buildingName) {
+        Building building = findBuilding(buildingName);
+        if (building == null) {
+            return false;
+        }
+        building.setSourcePolicyToDefault(defaultSourcePolicy);
+        return true;
+    }
+
+    public void setAllRequestPolicies(RequestPolicy policy) {
+        for (Building building : buildings) {
+            building.setExplicitRequestPolicy(policy);
+        }
+    }
+
+    public void setAllSourcePolicies(SourcePolicy policy) {
+        for (Building building : buildings) {
+            building.setExplicitSourcePolicy(policy);
+        }
+    }
+
+    public void resetAllRequestPoliciesToDefault() {
+        for (Building building : buildings) {
+            building.setRequestPolicyToDefault(defaultRequestPolicy);
+        }
+    }
+
+    public void resetAllSourcePoliciesToDefault() {
+        for (Building building : buildings) {
+            building.setSourcePolicyToDefault(defaultSourcePolicy);
+        }
     }
 
     /**
@@ -272,14 +366,6 @@ public class ProductionSimulation implements Simulation {
         }
     }
 
-    /**
-     * {@inheritDoc}
-     *
-     * <p>Removes the logical connection from {@code src} to {@code dst}, then
-     * runs the complex road cleanup: finds shortest paths for all remaining
-     * connections through the existing road network, marks those roads, and
-     * deletes every road tile that is not on any remaining path.
-     */
     @Override
     public void disconnect(String src, String dst) {
         Building source = findBuilding(src);
@@ -300,18 +386,15 @@ public class ProductionSimulation implements Simulation {
             return;
         }
 
-        // Remove from latency map
         srcMap.remove(dst);
         if (srcMap.isEmpty()) {
             transitLatencyMap.remove(src);
         }
 
-        // Remove source from target's source list
         List<Building> newSources = new ArrayList<>(target.getSources());
         newSources.remove(source);
         target.setSources(newSources);
 
-        // Complex road cleanup: recompute paths for all remaining connections
         List<String[]> remaining = collectRemainingConnections();
         Map<String, Integer> newLatencies = world.cleanupUnusedRoads(remaining);
         updateLatenciesAfterCleanup(newLatencies);
@@ -319,14 +402,6 @@ public class ProductionSimulation implements Simulation {
         out.println("[disconnect] " + src + " -> " + dst);
     }
 
-    /**
-     * {@inheritDoc}
-     *
-     * <p>If the building's queue is empty (and for storage: stock and in-flight
-     * items are also zero) it is removed immediately. Otherwise it enters a
-     * draining state: it rejects new requests, but continues to finish work
-     * already queued, and is removed automatically once the queue drains.
-     */
     @Override
     public void removeBuilding(String name) {
         Building target = findBuilding(name);
@@ -344,67 +419,6 @@ public class ProductionSimulation implements Simulation {
         } else {
             target.markPendingRemoval();
             out.println("[remove] '" + name + "' is draining before removal.");
-        }
-    }
-
-    private void doRemoveBuilding(Building building) {
-        String name = building.getName();
-
-        // Remove this building as a source from all other buildings
-        for (Building b : buildings) {
-            if (b.getSources().contains(building)) {
-                List<Building> updated = new ArrayList<>(b.getSources());
-                updated.remove(building);
-                b.setSources(updated);
-            }
-        }
-
-        // Remove all connections involving this building from the latency map
-        transitLatencyMap.remove(name);
-        for (Map<String, Integer> map : transitLatencyMap.values()) {
-            map.remove(name);
-        }
-
-        // Complex road cleanup
-        List<String[]> remaining = collectRemainingConnections();
-        Map<String, Integer> newLatencies = world.cleanupUnusedRoads(remaining);
-        updateLatenciesAfterCleanup(newLatencies);
-
-        // Remove from world grid and buildings list
-        world.removeBuildingFromGrid(name);
-        buildings.remove(building);
-
-        out.println("[remove complete] '" + name + "' has been removed.");
-    }
-
-    private List<String[]> collectRemainingConnections() {
-        List<String[]> pairs = new ArrayList<>();
-        for (Map.Entry<String, Map<String, Integer>> outer : transitLatencyMap.entrySet()) {
-            for (String dst : outer.getValue().keySet()) {
-                pairs.add(new String[]{outer.getKey(), dst});
-            }
-        }
-        return pairs;
-    }
-
-    private void updateLatenciesAfterCleanup(Map<String, Integer> newLatencies) {
-        for (Map.Entry<String, Integer> entry : newLatencies.entrySet()) {
-            String[] parts = entry.getKey().split("->");
-            transitLatencyMap
-                    .computeIfAbsent(parts[0], k -> new HashMap<>())
-                    .put(parts[1], entry.getValue());
-        }
-    }
-
-    private void checkPendingRemovals() {
-        List<Building> toRemove = new ArrayList<>();
-        for (Building b : buildings) {
-            if (b.isPendingRemoval() && b.canRemoveNow()) {
-                toRemove.add(b);
-            }
-        }
-        for (Building b : toRemove) {
-            doRemoveBuilding(b);
         }
     }
 
@@ -440,6 +454,8 @@ public class ProductionSimulation implements Simulation {
 
         Building building = createBuildingFromType(name, type);
         building.setLocation(x, y);
+        building.setRequestPolicyToDefault(defaultRequestPolicy);
+        building.setSourcePolicyToDefault(defaultSourcePolicy);
         if (!constructionCost.isEmpty()) {
             building.markUnderConstruction(constructionCost);
         }
@@ -464,7 +480,10 @@ public class ProductionSimulation implements Simulation {
         out.println(lastBuildMessage);
     }
 
-//some helper methods
+    // -----------------------------------------------------------------------
+    // Internal helpers
+    // -----------------------------------------------------------------------
+
     private Map<String, BuildableBuildingType> buildBuildableTypeRegistry(
             List<BuildableBuildingType> types) {
         Map<String, BuildableBuildingType> registry = new LinkedHashMap<>();
@@ -535,6 +554,64 @@ public class ProductionSimulation implements Simulation {
             }
         }
         return best;
+    }
+
+    private void doRemoveBuilding(Building building) {
+        String name = building.getName();
+
+        for (Building b : buildings) {
+            if (b.getSources().contains(building)) {
+                List<Building> updated = new ArrayList<>(b.getSources());
+                updated.remove(building);
+                b.setSources(updated);
+            }
+        }
+
+        transitLatencyMap.remove(name);
+        for (Map<String, Integer> map : transitLatencyMap.values()) {
+            map.remove(name);
+        }
+
+        List<String[]> remaining = collectRemainingConnections();
+        Map<String, Integer> newLatencies = world.cleanupUnusedRoads(remaining);
+        updateLatenciesAfterCleanup(newLatencies);
+
+        world.removeBuildingFromGrid(name);
+        buildings.remove(building);
+
+        out.println("[remove complete] '" + name + "' has been removed.");
+    }
+
+    private List<String[]> collectRemainingConnections() {
+        List<String[]> pairs = new ArrayList<>();
+        for (Map.Entry<String, Map<String, Integer>> outer : transitLatencyMap.entrySet()) {
+            for (String dst : outer.getValue().keySet()) {
+                pairs.add(new String[] { outer.getKey(), dst });
+            }
+        }
+        return pairs;
+    }
+
+    private void updateLatenciesAfterCleanup(Map<String, Integer> newLatencies) {
+        transitLatencyMap.clear();
+        for (Map.Entry<String, Integer> entry : newLatencies.entrySet()) {
+            String[] parts = entry.getKey().split("->");
+            transitLatencyMap
+                    .computeIfAbsent(parts[0], k -> new HashMap<>())
+                    .put(parts[1], entry.getValue());
+        }
+    }
+
+    private void checkPendingRemovals() {
+        List<Building> toRemove = new ArrayList<>();
+        for (Building building : buildings) {
+            if (building.isPendingRemoval() && building.canRemoveNow()) {
+                toRemove.add(building);
+            }
+        }
+        for (Building building : toRemove) {
+            doRemoveBuilding(building);
+        }
     }
 
     private void completeReadyConstructionProjects() {
@@ -728,7 +805,9 @@ public class ProductionSimulation implements Simulation {
         }
     }
 
-//supporting find name of a building
+    /**
+     * Finds a building by name.
+     */
     private Building findBuilding(String name) {
         for (Building b : buildings) {
             if (b.getName().equals(name)) {
@@ -773,7 +852,10 @@ public class ProductionSimulation implements Simulation {
         return new ArrayList<>(roadCost);
     }
 
- //inner classes 
+    // -----------------------------------------------------------------------
+    // Inner classes
+    // -----------------------------------------------------------------------
+
     private static class CompletedWork {
         final Building producer;
         final Order order;
@@ -784,7 +866,9 @@ public class ProductionSimulation implements Simulation {
         }
     }
 
-//for an item from src to dest
+    /**
+     * An item travelling through the road network to reach its destination.
+     */
     private static class PendingDelivery {
         final Building requester;
         final String producerName;

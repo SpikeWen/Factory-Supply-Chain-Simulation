@@ -168,22 +168,31 @@ class FXAppTest {
         m.invoke(app);
 
         Map<String, Rectangle> nodes = (Map<String, Rectangle>) get(app, "buildingNodes");
-        assertEquals(62.0, nodes.get("Origin").getX());
-        assertEquals(62.0, nodes.get("Origin").getY());
-        assertEquals(162.0, nodes.get("Placed").getX());
-        assertEquals(212.0, nodes.get("Placed").getY());
+        Rectangle originRect = nodes.get("Origin");
+        Rectangle placedRect = nodes.get("Placed");
+        assertNotNull(originRect);
+        assertNotNull(placedRect);
+        assertEquals(62.0, originRect.getX());
+        assertEquals(62.0, originRect.getY());
+        assertEquals(162.0, placedRect.getX());
+        assertEquals(212.0, placedRect.getY());
 
-        boolean hasOriginCoords = mapPane.getChildren().stream()
+        boolean hasOriginName = mapPane.getChildren().stream()
                 .filter(Label.class::isInstance)
                 .map(Label.class::cast)
-                .anyMatch(label -> "(0, 0)".equals(label.getText()));
-        boolean hasPlacedCoords = mapPane.getChildren().stream()
+                .anyMatch(label -> "Origin".equals(label.getText()));
+        boolean hasPlacedName = mapPane.getChildren().stream()
                 .filter(Label.class::isInstance)
                 .map(Label.class::cast)
-                .anyMatch(label -> "(2, 3)".equals(label.getText()));
+                .anyMatch(label -> "Placed".equals(label.getText()));
+        boolean hasCoordinateLabel = mapPane.getChildren().stream()
+                .filter(Label.class::isInstance)
+                .map(Label.class::cast)
+                .anyMatch(label -> "(0, 0)".equals(label.getText()) || "(2, 3)".equals(label.getText()));
 
-        assertTrue(hasOriginCoords);
-        assertTrue(hasPlacedCoords);
+        assertTrue(hasOriginName);
+        assertTrue(hasPlacedName);
+        assertTrue(hasCoordinateLabel);
     }
 
     @Test
@@ -358,13 +367,14 @@ class FXAppTest {
         drawBuildings.setAccessible(true);
         drawBuildings.invoke(app);
         Rectangle before = ((Map<String, Rectangle>) get(app, "buildingNodes")).get("A");
-        assertEquals(62.0, before.getY());
+        double beforeY = before.getY();
 
         Method redrawConnections = FXApp.class.getDeclaredMethod("redrawConnections");
         redrawConnections.setAccessible(true);
         redrawConnections.invoke(app);
 
         Rectangle after = ((Map<String, Rectangle>) get(app, "buildingNodes")).get("A");
+        assertEquals(62.0, beforeY);
         assertEquals(112.0, after.getY());
     }
 
@@ -688,6 +698,170 @@ class FXAppTest {
     }
 
     @Test
+    void testPolicyControlsInitializeFromBuildings() throws Exception {
+        FXApp app = new FXApp();
+        RecordingController controller =
+                new RecordingController(List.of(new MineBuilding("A"), new FactoryBuilding("B")));
+        set(app, "controller", controller);
+
+        Method initDropdowns = FXApp.class.getDeclaredMethod("initDropdowns");
+        Method initPolicyControls = FXApp.class.getDeclaredMethod("initPolicyControls");
+        initDropdowns.setAccessible(true);
+        initPolicyControls.setAccessible(true);
+
+        initDropdowns.invoke(app);
+        initPolicyControls.invoke(app);
+
+        ComboBox<?> targetBox = (ComboBox<?>) get(app, "policyTargetBox");
+        ComboBox<?> typeBox = (ComboBox<?>) get(app, "policyTypeBox");
+        ComboBox<?> valueBox = (ComboBox<?>) get(app, "policyValueBox");
+
+        assertEquals(List.of("default", "*", "A", "B"), targetBox.getItems());
+        assertEquals("request", typeBox.getValue());
+        assertEquals(List.of("default", "fifo", "ready", "sjf"), valueBox.getItems());
+    }
+
+    @Test
+    void testRefreshPolicyValueChoicesSwitchesToSourcePolicies() throws Exception {
+        FXApp app = new FXApp();
+        Method refreshPolicyValueChoices =
+                FXApp.class.getDeclaredMethod("refreshPolicyValueChoices", String.class);
+        refreshPolicyValueChoices.setAccessible(true);
+
+        refreshPolicyValueChoices.invoke(app, "source");
+
+        ComboBox<?> valueBox = (ComboBox<?>) get(app, "policyValueBox");
+        assertEquals(List.of("default", "qlen", "simplelat", "recursivelat"), valueBox.getItems());
+    }
+
+    @Test
+    void testHandleApplyPolicyActionRoutesToController() throws Exception {
+        FXApp app = new FXApp();
+        RecordingController controller =
+                new RecordingController(List.of(new MineBuilding("A"), new FactoryBuilding("B")));
+        set(app, "controller", controller);
+        set(app, "statusLabel", new Label());
+
+        Method handleApplyPolicyAction = FXApp.class.getDeclaredMethod(
+                "handleApplyPolicyAction", String.class, String.class, String.class);
+        handleApplyPolicyAction.setAccessible(true);
+        handleApplyPolicyAction.invoke(app, "request", "ready", "B");
+
+        assertEquals("request", controller.lastPolicyType);
+        assertEquals("B", controller.lastPolicyTarget);
+        assertEquals("ready", controller.lastPolicyValue);
+        assertFalse(controller.lastPolicyUseDefault);
+        assertFalse(controller.lastPolicyDefaultTarget);
+        assertFalse(controller.lastPolicyAllTargets);
+        assertEquals("Applied request policy 'ready' on 'B'",
+                ((Label) get(app, "statusLabel")).getText());
+    }
+
+    @Test
+    void testHandleApplyPolicyActionSupportsDefaultAndWildcardTargets() throws Exception {
+        FXApp app = new FXApp();
+        RecordingController controller =
+                new RecordingController(List.of(new MineBuilding("A"), new FactoryBuilding("B")));
+        set(app, "controller", controller);
+        set(app, "statusLabel", new Label());
+
+        Method handleApplyPolicyAction = FXApp.class.getDeclaredMethod(
+                "handleApplyPolicyAction", String.class, String.class, String.class);
+        handleApplyPolicyAction.setAccessible(true);
+
+        handleApplyPolicyAction.invoke(app, "source", "simplelat", "default");
+        assertEquals("source", controller.lastPolicyType);
+        assertEquals("default", controller.lastPolicyTarget);
+        assertEquals("simplelat", controller.lastPolicyValue);
+        assertFalse(controller.lastPolicyUseDefault);
+        assertTrue(controller.lastPolicyDefaultTarget);
+        assertFalse(controller.lastPolicyAllTargets);
+        assertEquals("Set default source policy to 'simplelat'",
+                ((Label) get(app, "statusLabel")).getText());
+
+        handleApplyPolicyAction.invoke(app, "request", "default", "*");
+        assertEquals("request", controller.lastPolicyType);
+        assertEquals("*", controller.lastPolicyTarget);
+        assertEquals("default", controller.lastPolicyValue);
+        assertTrue(controller.lastPolicyUseDefault);
+        assertFalse(controller.lastPolicyDefaultTarget);
+        assertTrue(controller.lastPolicyAllTargets);
+        assertEquals("Applied request policy 'default' to all buildings",
+                ((Label) get(app, "statusLabel")).getText());
+    }
+
+    @Test
+    void testHandleApplyPolicyActionFailureAndValidation() throws Exception {
+        FXApp app = new FXApp();
+        RecordingController controller =
+                new RecordingController(List.of(new MineBuilding("A"), new FactoryBuilding("B")));
+        controller.requestPolicyResult = false;
+        set(app, "controller", controller);
+        set(app, "statusLabel", new Label());
+
+        Method handleApplyPolicyAction = FXApp.class.getDeclaredMethod(
+                "handleApplyPolicyAction", String.class, String.class, String.class);
+        handleApplyPolicyAction.setAccessible(true);
+
+        handleApplyPolicyAction.invoke(app, "request", null, "B");
+        assertEquals("Select a policy target, type, and value",
+                ((Label) get(app, "statusLabel")).getText());
+
+        handleApplyPolicyAction.invoke(app, "request", "sjf", "B");
+        assertEquals("Failed to apply request policy on 'B'",
+                ((Label) get(app, "statusLabel")).getText());
+    }
+
+    @Test
+    void testRealTimeStepPauseAndRateValidation() throws Exception {
+        FXApp app = new FXApp();
+        RecordingController controller =
+                new RecordingController(List.of(new MineBuilding("A"), new FactoryBuilding("B")), 2);
+        set(app, "controller", controller);
+        set(app, "cycleLabel", new Label("Cycle: 0"));
+        set(app, "statusLabel", new Label());
+        set(app, "transportLabel", new Label("Transport: waiting for events"));
+        set(app, "mapPane", new Pane());
+        set(app, "mapScrollPane", new ScrollPane(new Pane()));
+        set(app, "buildingNodes", new HashMap<>());
+        set(app, "connections", new ArrayList<String[]>());
+        set(app, "realtimeRateBox", new ComboBox<String>());
+        set(app, "realtimeToggleBtn", new Button());
+        set(app, "realtimeRunning", true);
+
+        Method initRealtimeControls = FXApp.class.getDeclaredMethod("initRealtimeControls");
+        Method updateRealtimeToggleLabel = FXApp.class.getDeclaredMethod("updateRealtimeToggleLabel");
+        Method advanceRealtimeStep = FXApp.class.getDeclaredMethod("advanceRealtimeStep");
+        Method stopRealtimeSimulation = FXApp.class.getDeclaredMethod("stopRealtimeSimulation", boolean.class);
+        Method handleRealtimeToggleAction = FXApp.class.getDeclaredMethod("handleRealtimeToggleAction", String.class);
+        Method handleRealtimeRateSelection = FXApp.class.getDeclaredMethod("handleRealtimeRateSelection", String.class);
+        initRealtimeControls.setAccessible(true);
+        updateRealtimeToggleLabel.setAccessible(true);
+        advanceRealtimeStep.setAccessible(true);
+        stopRealtimeSimulation.setAccessible(true);
+        handleRealtimeToggleAction.setAccessible(true);
+        handleRealtimeRateSelection.setAccessible(true);
+
+        initRealtimeControls.invoke(app);
+        updateRealtimeToggleLabel.invoke(app);
+        assertEquals("Pause Real-Time", ((Button) get(app, "realtimeToggleBtn")).getText());
+
+        advanceRealtimeStep.invoke(app);
+        assertEquals(1, controller.stepCount);
+        assertEquals("Cycle: 1", ((Label) get(app, "cycleLabel")).getText());
+
+        stopRealtimeSimulation.invoke(app, true);
+        assertEquals("Real-time paused", ((Label) get(app, "statusLabel")).getText());
+        assertEquals("Start Real-Time", ((Button) get(app, "realtimeToggleBtn")).getText());
+
+        handleRealtimeRateSelection.invoke(app, "0");
+        assertEquals("Real-time rate must be positive", ((Label) get(app, "statusLabel")).getText());
+
+        handleRealtimeToggleAction.invoke(app, "bad");
+        assertEquals("Real-time rate must be an integer", ((Label) get(app, "statusLabel")).getText());
+    }
+
+    @Test
     void testBuildUIInitializesSceneSafely() throws Exception {
         FXApp app = new FXApp();
         CountDownLatch latch = new CountDownLatch(1);
@@ -703,6 +877,9 @@ class FXAppTest {
                 assertNotNull(getUnchecked(app, "statusLabel"));
                 assertNotNull(getUnchecked(app, "transportLabel"));
                 assertNotNull(getUnchecked(app, "logArea"));
+                ScrollPane mapScrollPane = (ScrollPane) getUnchecked(app, "mapScrollPane");
+                assertFalse(mapScrollPane.isFitToWidth());
+                assertFalse(mapScrollPane.isFitToHeight());
                 assertEquals(Cursor.DEFAULT, stage.getScene().getCursor());
 
                 stage.close();

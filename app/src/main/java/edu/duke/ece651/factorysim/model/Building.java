@@ -1,93 +1,36 @@
 package edu.duke.ece651.factorysim.model;
 
-import edu.duke.ece651.factorysim.model.Recipe;
 import java.io.PrintStream;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Abstract base class for all runtime buildings in the factory simulation.
- * Each building holds a FIFO order queue, a storage map of delivered items,
- * and a reference to the currently active order.
- * Concrete subclasses: {@link Mine} (raw resources) and {@link Factory}
- * (recipe-based).
- * Each time step: {@link #tickWork()} advances production, completed items are
- * delivered,
- * then {@link #tryStartWork(int, int, PrintStream)} starts the next eligible
- * order.
  */
 public abstract class Building {
-    protected final String name;// which is unique
-
-    /**
-     * Source buildings in input-file order. Order matters for tie-breaking
-     * during the default "fewest-queue-items" source-selection policy.
-     */
+    protected final String name;
     protected final List<Building> sources;
-
-    /**
-     * FIFO queue of pending orders (oldest at front).
-     * The currently active order is also kept at the front and tracked
-     * separately by {@link #currentWork}.
-     */
     protected final LinkedList<Order> orderQueue;
-
-    /**
-     * Items delivered to this building that are available to satisfy recipe
-     * ingredients. Maps item name → count available.
-     */
     protected final Map<String, Integer> storage;
 
-    /**
-     * The order currently being produced, or {@code null} when idle.
-     * Always equal to {@code orderQueue.peekFirst()} during active production.
-     */
     protected Order currentWork;
     protected int x;
     protected int y;
+
     private boolean underConstruction;
     private final Map<String, Integer> constructionCost;
-    private boolean pendingRemoval = false;
+    private boolean pendingRemoval;
+    private RequestPolicy requestPolicy;
+    private SourcePolicy sourcePolicy;
+    private boolean usesDefaultRequestPolicy;
+    private boolean usesDefaultSourcePolicy;
 
-    /**
-     * Returns the x coordinate of this building.
-     *
-     * @return the x coordinate
-     */
-    public int getX() {
-        return x;
-    }
-
-    /**
-     * Returns the y coordinate of this building.
-     *
-     * @return the y coordinate
-     */
-    public int getY() {
-        return y;
-    }
-
-    /**
-     * Sets the location of this building.
-     *
-     * @param x is the x coordinate
-     * @param y is the y coordinate
-     */
-    public void setLocation(int x, int y) {
-        this.x = x;
-        this.y = y;
-    }
-
-    /**
-     * Constructs a Building.
-     *
-     * @param name    the unique name of this building
-     * @param sources the ordered list of source buildings (may be empty)
-     */
     protected Building(String name, List<Building> sources) {
         this.name = name;
         this.sources = new ArrayList<>(sources);
@@ -96,59 +39,106 @@ public abstract class Building {
         this.currentWork = null;
         this.underConstruction = false;
         this.constructionCost = new HashMap<>();
+        this.pendingRemoval = false;
+        this.requestPolicy = RequestPolicy.FIFO;
+        this.sourcePolicy = SourcePolicy.QLEN;
+        this.usesDefaultRequestPolicy = true;
+        this.usesDefaultSourcePolicy = true;
         setLocation(0, 0);
     }
 
-    /**
-     * Returns the name of this building.
-     *
-     * @return the building name
-     */
+    public int getX() {
+        return x;
+    }
+
+    public int getY() {
+        return y;
+    }
+
+    public void setLocation(int x, int y) {
+        this.x = x;
+        this.y = y;
+    }
+
     public String getName() {
         return name;
     }
 
-    /**
-     * Returns an unmodifiable view of this building's source list.
-     *
-     * @return source buildings in input-file order
-     */
     public List<Building> getSources() {
         return Collections.unmodifiableList(sources);
     }
 
     public void setSources(List<Building> newSources) {
-        this.sources.clear();
-        this.sources.addAll(newSources);
+        sources.clear();
+        sources.addAll(newSources);
     }
 
-    /**
-     * Returns the total number of orders in this building's queue (active +
-     * waiting).
-     * Used by the fewest-queue-items source-selection policy.
-     *
-     * @return total queue length
-     */
     public int getQueueSize() {
         return orderQueue.size();
     }
 
-    /**
-     * Gets an unmodifiable view of the current order queue.
-     *
-     * @return the order queue
-     */
+    public int getTotalQueuedLatency() {
+        int total = 0;
+        for (Order order : orderQueue) {
+            total += (order == currentWork) ? order.getRemainingLatency() : order.getLatency();
+        }
+        return total;
+    }
+
     public List<Order> getOrderQueue() {
         return Collections.unmodifiableList(orderQueue);
     }
 
-    /**
-     * Adds one source building.
-     *
-     * @param source the source building
-     */
     public void addSource(Building source) {
         sources.add(source);
+    }
+
+    public RequestPolicy getRequestPolicy() {
+        return requestPolicy;
+    }
+
+    public SourcePolicy getSourcePolicy() {
+        return sourcePolicy;
+    }
+
+    public boolean usesDefaultRequestPolicy() {
+        return usesDefaultRequestPolicy;
+    }
+
+    public boolean usesDefaultSourcePolicy() {
+        return usesDefaultSourcePolicy;
+    }
+
+    public void setExplicitRequestPolicy(RequestPolicy policy) {
+        requestPolicy = policy;
+        usesDefaultRequestPolicy = false;
+    }
+
+    public void setExplicitSourcePolicy(SourcePolicy policy) {
+        sourcePolicy = policy;
+        usesDefaultSourcePolicy = false;
+    }
+
+    public void setRequestPolicyToDefault(RequestPolicy defaultPolicy) {
+        requestPolicy = defaultPolicy;
+        usesDefaultRequestPolicy = true;
+    }
+
+    public void setSourcePolicyToDefault(SourcePolicy defaultPolicy) {
+        sourcePolicy = defaultPolicy;
+        usesDefaultSourcePolicy = true;
+    }
+
+    public void applyDefaultRequestPolicy(RequestPolicy defaultPolicy) {
+        if (usesDefaultRequestPolicy) {
+            requestPolicy = defaultPolicy;
+        }
+    }
+
+    public void applyDefaultSourcePolicy(SourcePolicy defaultPolicy) {
+        if (usesDefaultSourcePolicy) {
+            sourcePolicy = defaultPolicy;
+        }
     }
 
     public boolean isUnderConstruction() {
@@ -200,115 +190,50 @@ public abstract class Building {
     }
 
     public void markPendingRemoval() {
-        this.pendingRemoval = true;
+        pendingRemoval = true;
     }
 
     public boolean isPendingRemoval() {
         return pendingRemoval;
     }
 
-    /** Returns true if this building can be removed immediately (queue drained). */
     public boolean canRemoveNow() {
         return orderQueue.isEmpty();
     }
 
-    /**
-     * Returns {@code true} if this building can produce the specified item.
-     *
-     * @param itemName the item to check
-     * @return true if this building has a suitable recipe
-     */
     public abstract boolean canProduce(String itemName);
 
-    /**
-     * Returns the recipe used to produce the given item, or {@code null} if
-     * this building has no matching recipe.
-     *
-     * @param itemName the item to look up
-     * @return the matching {@link Recipe}, or {@code null}
-     */
     public abstract Recipe getRecipeFor(String itemName);
 
-    /**
-     * log printing when verbosity >=1(verbose=2)
-     * enqueues an {@link Order}, and recursively requests sub-ingredients
-     * depth-first.
-     *
-     * @param itemName  the item to produce
-     * @param requester the building that needs the item, or {@code null} for a user
-     *                  request
-     * @param counter   one-element array holding the next order number to assign
-     * @param cycleNum  current simulation cycle
-     * @param verbosity current verbosity level
-     * @param out       output stream for log messages
-     */
     public abstract void processRequest(String itemName, Building requester,
-            int[] counter, int cycleNum,
-            int verbosity, PrintStream out);
+            int[] counter, int cycleNum, int verbosity, PrintStream out);
 
-    /**
-     * Delivers a completed item into this building's storage.
-     *
-     * @param itemName the name of the delivered item
-     * @param count    the quantity delivered (typically 1)
-     */
     public void receiveItem(String itemName, int count) {
         storage.merge(itemName, count, Integer::sum);
     }
 
-    /**
-     * Delivers an item on a specific cycle.
-     *
-     * <p>
-     * The default behavior is immediate availability.
-     *
-     * @param itemName is the delivered item name
-     * @param count    is the quantity delivered
-     * @param cycleNum is the delivery cycle
-     */
     public void receiveItem(String itemName, int count, int cycleNum) {
         receiveItem(itemName, count);
     }
 
-    /**
-     * Cycle-start hook.
-     *
-     * @param cycleNum is the current cycle number
-     */
     public void onCycleStart(int cycleNum) {
         // Default buildings do not need cycle-start logic.
     }
 
-    /**
-     * Advances the active order by one time step.
-     * Returns the completed {@link Order} if it finishes this step, or {@code null}
-     * if idle/in-progress.
-     */
     public Order tickWork() {
-        if (underConstruction) {
-            return null;
-        }
-        if (currentWork == null) {
+        if (underConstruction || currentWork == null) {
             return null;
         }
         boolean done = currentWork.tick();
-        if (done) {
-            Order completed = currentWork;
-            orderQueue.removeFirst();
-            currentWork = null;
-            return completed;
+        if (!done) {
+            return null;
         }
-        return null;
+        Order completed = currentWork;
+        orderQueue.remove(currentWork);
+        currentWork = null;
+        return completed;
     }
 
-    /**
-     * Returns every order completed on this cycle.
-     *
-     * <p>
-     * The default implementation wraps {@link #tickWork()}.
-     *
-     * @return completed orders for this cycle
-     */
     public List<Order> tickCompletedOrders() {
         Order completed = tickWork();
         if (completed == null) {
@@ -317,66 +242,80 @@ public abstract class Building {
         return List.of(completed);
     }
 
-    /**
-     * Starts work on the oldest queued order if the building is idle and
-     * all required ingredients are in storage. Consumes those ingredients on start.
-     * At verbosity>= 2 prints recipe selection details before starting.
-     *
-     * @param cycleNum  current simulation cycle
-     * @param verbosity current verbosity level
-     * @param out       output stream for log messages
-     */
     public void tryStartWork(int cycleNum, int verbosity, PrintStream out) {
-        if (underConstruction) {
-            return;
-        }
-        if (currentWork != null || orderQueue.isEmpty()) {
+        if (underConstruction || currentWork != null || orderQueue.isEmpty()) {
             return;
         }
 
         if (verbosity >= 2) {
-            out.println("[recipe selection]: " + name + " has fifo on cycle " + cycleNum);
+            out.println("[recipe selection]: " + name + " has "
+                    + requestPolicy.getDisplayName() + " on cycle " + cycleNum);
             int idx = 0;
-            for (Order o : orderQueue) {
-                if (o.isReady(storage)) {
+            for (Order order : orderQueue) {
+                if (order.isReady(storage)) {
                     out.println(idx + ": is ready");
                 } else {
                     out.println(idx + ": is not ready, waiting on {"
-                            + formatMissingIngredients(o) + "}");
+                            + formatMissingIngredients(order) + "}");
                 }
                 idx++;
             }
         }
 
-        Order front = orderQueue.peekFirst();
-        if (front != null && front.isReady(storage)) {
-            if (verbosity >= 2) {
-                out.println("Selecting 0");
-            }
-            currentWork = front;
-            currentWork.startWorking();
-            for (Map.Entry<String, Integer> entry : currentWork.getIngredients().entrySet()) {
-                String ingredient = entry.getKey();
-                int needed = entry.getValue();
-                int remaining = storage.get(ingredient) - needed;
-                if (remaining == 0) {
-                    storage.remove(ingredient);
-                } else {
-                    storage.put(ingredient, remaining);
-                }
+        int selectedIndex = selectOrderIndexToStart();
+        if (selectedIndex < 0) {
+            return;
+        }
+
+        if (verbosity >= 2) {
+            out.println("Selecting " + selectedIndex);
+        }
+
+        currentWork = orderQueue.get(selectedIndex);
+        currentWork.startWorking();
+        for (Map.Entry<String, Integer> entry : currentWork.getIngredients().entrySet()) {
+            String ingredient = entry.getKey();
+            int needed = entry.getValue();
+            int remaining = storage.get(ingredient) - needed;
+            if (remaining == 0) {
+                storage.remove(ingredient);
+            } else {
+                storage.put(ingredient, remaining);
             }
         }
     }
 
-    /**
-     * Formats the missing ingredients of an order relative to this building's
-     * current
-     * storage. Used for verbosity 2 recipe selection output.
-     * Single missing units are printed as "name"; multiple as "Nx name".
-     *
-     * @param order the order to inspect
-     * @return comma-separated list of missing ingredient descriptions
-     */
+    private int selectOrderIndexToStart() {
+        if (requestPolicy == RequestPolicy.FIFO) {
+            Order front = orderQueue.peekFirst();
+            return (front != null && front.isReady(storage)) ? 0 : -1;
+        }
+        if (requestPolicy == RequestPolicy.READY) {
+            for (int i = 0; i < orderQueue.size(); i++) {
+                if (orderQueue.get(i).isReady(storage)) {
+                    return i;
+                }
+            }
+            return -1;
+        }
+        if (requestPolicy == RequestPolicy.SJF) {
+            int bestIndex = -1;
+            int bestLatency = Integer.MAX_VALUE;
+            for (int i = 0; i < orderQueue.size(); i++) {
+                Order order = orderQueue.get(i);
+                if (!order.isReady(storage)) {
+                    continue;
+                }
+                if (order.getLatency() < bestLatency) {
+                    bestLatency = order.getLatency();
+                    bestIndex = i;
+                }
+            }
+            return bestIndex;
+        }
+        return -1;
+    }
+
     private String formatMissingIngredients(Order order) {
         Map<String, Integer> missing = order.getMissingIngredients(storage);
         StringBuilder sb = new StringBuilder();
@@ -396,57 +335,283 @@ public abstract class Building {
         return sb.toString();
     }
 
-    /**
-     * Print out: "N: itemName is ready"
-     * whose ingredients are currently in storage. Used for verbosity 1 output.
-     *
-     * @return list of ready-order descriptions (may be empty)
-     */
     public List<String> getReadyOrderReports() {
         List<String> reports = new ArrayList<>();
         int idx = 0;
-        for (Order o : orderQueue) {
-            if (o != currentWork && o.isReady(storage)) {
-                reports.add("   " + idx + ": " + o.getItemName() + " is ready");
+        for (Order order : orderQueue) {
+            if (order != currentWork && order.isReady(storage)) {
+                reports.add("   " + idx + ": " + order.getItemName() + " is ready");
             }
             idx++;
         }
         return reports;
     }
 
-    /**
-     * Per-cycle maintenance hook.
-     *
-     * @param counter   is the shared global order counter
-     * @param cycleNum  is the current cycle number
-     * @param verbosity is the current verbosity level
-     * @param out       is the simulation output stream
-     */
     public void performCycleMaintenance(int[] counter, int cycleNum,
             int verbosity, PrintStream out) {
         // Default buildings do not need per-cycle maintenance.
     }
 
-    /**
-     * Selects the source with the fewest queued orders that can produce
-     * {@code ingredient}.
-     * Ties broken by position in the sources list (earliest wins).
-     *
-     * @param ingredient the ingredient to source
-     * @return the selected source, or {@code null} if none can produce it
-     */
     protected Building selectSource(String ingredient) {
+        return selectSourceWithScores(ingredient).getSelectedSource();
+    }
+
+    protected SourceSelectionDecision selectSourceWithScores(String ingredient) {
+        List<SourceScore> scores = new ArrayList<>();
         Building best = null;
-        int bestCount = Integer.MAX_VALUE;
+        int bestScore = Integer.MAX_VALUE;
+
         for (Building source : sources) {
-            if (source.canProduce(ingredient)) {
-                int count = source.getQueueSize();
-                if (count < bestCount) {
-                    best = source;
-                    bestCount = count;
-                }
+            if (!source.canProduce(ingredient)) {
+                continue;
+            }
+            int score = computeSourceScore(ingredient, source);
+            scores.add(new SourceScore(source, score));
+            if (score < bestScore) {
+                best = source;
+                bestScore = score;
             }
         }
-        return best;
+        return new SourceSelectionDecision(best, scores);
+    }
+
+    protected int computeSourceScore(String ingredient, Building source) {
+        if (sourcePolicy == SourcePolicy.QLEN) {
+            return source.getQueueSize();
+        }
+        if (sourcePolicy == SourcePolicy.SIMPLE_LAT) {
+            return source.getSimpleLatencyScore(ingredient, new PlanningState());
+        }
+        if (sourcePolicy == SourcePolicy.RECURSIVE_LAT) {
+            return source.estimateProductionLatency(ingredient).getEstimatedLatency();
+        }
+        return EstimateResult.UNREACHABLE;
+    }
+
+    protected EstimateResult estimateProductionLatency(String itemName) {
+        return estimateProductionLatency(itemName, new PlanningState(), new HashSet<>());
+    }
+
+    protected EstimateResult estimateProductionLatency(String itemName,
+            PlanningState state, Set<String> visiting) {
+        Recipe recipe = getRecipeFor(itemName);
+        if (recipe == null) {
+            return EstimateResult.unreachable(state);
+        }
+
+        String visitKey = name + "|" + itemName;
+        if (!visiting.add(visitKey)) {
+            return EstimateResult.unreachable(state);
+        }
+
+        int queueLatency = getSimpleLatencyScore(itemName, state);
+        PlanningState nextState = state.copy();
+        int maxDependencyLatency = 0;
+
+        for (Map.Entry<String, Integer> entry : recipe.getIngredients().entrySet()) {
+            String ingredient = entry.getKey();
+            int quantity = entry.getValue();
+            for (int i = 0; i < quantity; i++) {
+                SourceEstimateDecision decision = selectSourceForEstimate(
+                        ingredient, nextState, visiting);
+                if (decision.getSelectedResult().isUnreachable()) {
+                    visiting.remove(visitKey);
+                    return EstimateResult.unreachable(state);
+                }
+                maxDependencyLatency = Math.max(maxDependencyLatency,
+                        decision.getSelectedResult().getEstimatedLatency());
+                nextState = decision.getSelectedResult().getNextState();
+            }
+        }
+
+        nextState.addQueuedWork(this, recipe.getLatency());
+        visiting.remove(visitKey);
+        return new EstimateResult(
+                safeAdd(Math.max(queueLatency, maxDependencyLatency), recipe.getLatency()),
+                nextState);
+    }
+
+    protected int getSimpleLatencyScore(String itemName, PlanningState state) {
+        return safeAdd(getTotalQueuedLatency(), state.getAddedQueueLatency(this));
+    }
+
+    protected int getEstimatedQueueSize(PlanningState state) {
+        return getQueueSize() + state.getAddedQueueCount(this);
+    }
+
+    protected SourceEstimateDecision selectSourceForEstimate(String ingredient,
+            PlanningState state, Set<String> visiting) {
+        Building best = null;
+        int bestScore = Integer.MAX_VALUE;
+        EstimateResult bestResult = EstimateResult.unreachable(state);
+
+        for (Building source : sources) {
+            if (!source.canProduce(ingredient)) {
+                continue;
+            }
+
+            int score;
+            EstimateResult result = null;
+            if (sourcePolicy == SourcePolicy.RECURSIVE_LAT) {
+                result = source.estimateProductionLatency(
+                        ingredient, state.copy(), new HashSet<>(visiting));
+                score = result.getEstimatedLatency();
+            } else if (sourcePolicy == SourcePolicy.SIMPLE_LAT) {
+                score = source.getSimpleLatencyScore(ingredient, state);
+            } else {
+                score = source.getEstimatedQueueSize(state);
+            }
+
+            if (score < bestScore) {
+                best = source;
+                bestScore = score;
+                bestResult = result;
+            }
+        }
+
+        if (best == null) {
+            return new SourceEstimateDecision(null, EstimateResult.unreachable(state));
+        }
+        if (sourcePolicy != SourcePolicy.RECURSIVE_LAT) {
+            bestResult = best.estimateProductionLatency(
+                    ingredient, state.copy(), new HashSet<>(visiting));
+        }
+        return new SourceEstimateDecision(best, bestResult);
+    }
+
+    protected int safeAdd(int left, int right) {
+        if (left >= EstimateResult.UNREACHABLE || right >= EstimateResult.UNREACHABLE) {
+            return EstimateResult.UNREACHABLE;
+        }
+        long total = (long) left + right;
+        if (total >= EstimateResult.UNREACHABLE) {
+            return EstimateResult.UNREACHABLE;
+        }
+        return (int) total;
+    }
+
+    protected static final class SourceScore {
+        private final Building source;
+        private final int score;
+
+        SourceScore(Building source, int score) {
+            this.source = source;
+            this.score = score;
+        }
+
+        public Building getSource() {
+            return source;
+        }
+
+        public int getScore() {
+            return score;
+        }
+    }
+
+    protected static final class SourceSelectionDecision {
+        private final Building selectedSource;
+        private final List<SourceScore> scores;
+
+        SourceSelectionDecision(Building selectedSource, List<SourceScore> scores) {
+            this.selectedSource = selectedSource;
+            this.scores = scores;
+        }
+
+        public Building getSelectedSource() {
+            return selectedSource;
+        }
+
+        public List<SourceScore> getScores() {
+            return scores;
+        }
+    }
+
+    protected static final class SourceEstimateDecision {
+        private final Building selectedSource;
+        private final EstimateResult selectedResult;
+
+        SourceEstimateDecision(Building selectedSource, EstimateResult selectedResult) {
+            this.selectedSource = selectedSource;
+            this.selectedResult = selectedResult;
+        }
+
+        public Building getSelectedSource() {
+            return selectedSource;
+        }
+
+        public EstimateResult getSelectedResult() {
+            return selectedResult;
+        }
+    }
+
+    protected static final class EstimateResult {
+        static final int UNREACHABLE = Integer.MAX_VALUE / 4;
+
+        private final int estimatedLatency;
+        private final PlanningState nextState;
+
+        EstimateResult(int estimatedLatency, PlanningState nextState) {
+            this.estimatedLatency = estimatedLatency;
+            this.nextState = nextState;
+        }
+
+        static EstimateResult unreachable(PlanningState state) {
+            return new EstimateResult(UNREACHABLE, state.copy());
+        }
+
+        public int getEstimatedLatency() {
+            return estimatedLatency;
+        }
+
+        public PlanningState getNextState() {
+            return nextState;
+        }
+
+        public boolean isUnreachable() {
+            return estimatedLatency >= UNREACHABLE;
+        }
+    }
+
+    protected static final class PlanningState {
+        private final Map<Building, Integer> addedQueueCounts;
+        private final Map<Building, Integer> addedQueueLatencies;
+        private final Map<Storage, Integer> reservedStock;
+
+        PlanningState() {
+            this.addedQueueCounts = new HashMap<>();
+            this.addedQueueLatencies = new HashMap<>();
+            this.reservedStock = new HashMap<>();
+        }
+
+        PlanningState(PlanningState other) {
+            this.addedQueueCounts = new HashMap<>(other.addedQueueCounts);
+            this.addedQueueLatencies = new HashMap<>(other.addedQueueLatencies);
+            this.reservedStock = new HashMap<>(other.reservedStock);
+        }
+
+        PlanningState copy() {
+            return new PlanningState(this);
+        }
+
+        void addQueuedWork(Building building, int latency) {
+            addedQueueCounts.merge(building, 1, Integer::sum);
+            addedQueueLatencies.merge(building, latency, Integer::sum);
+        }
+
+        int getAddedQueueCount(Building building) {
+            return addedQueueCounts.getOrDefault(building, 0);
+        }
+
+        int getAddedQueueLatency(Building building) {
+            return addedQueueLatencies.getOrDefault(building, 0);
+        }
+
+        void reserveStock(Storage storage) {
+            reservedStock.merge(storage, 1, Integer::sum);
+        }
+
+        int getReservedStock(Storage storage) {
+            return reservedStock.getOrDefault(storage, 0);
+        }
     }
 }

@@ -313,14 +313,100 @@ class FactoryTest {
   }
 
   @Test
+  void testSourceSelectionSimpleLatencyUsesRemainingWork() {
+    Map<String, Integer> handleIngr = new HashMap<>();
+    handleIngr.put("iron", 1);
+    Recipe handle = new Recipe("handle", handleIngr, 5);
+
+    Map<String, Integer> doorIngr = new HashMap<>();
+    doorIngr.put("handle", 1);
+    Recipe door = new Recipe("door", doorIngr, 1);
+
+    Map<String, Recipe> reg = new HashMap<>();
+    reg.put("iron", ironRecipe);
+    reg.put("handle", handle);
+    reg.put("door", door);
+
+    FactoryType handleType = new FactoryType("HT", List.of("handle"));
+    Factory h1 = new Factory("H1", handleType, List.of(ironMine), reg);
+    Factory h2 = new Factory("H2", handleType, List.of(ironMine), reg);
+
+    Order inProgress = new Order(0, "handle", null, handleIngr, 5);
+    h1.orderQueue.add(inProgress);
+    h1.currentWork = inProgress;
+    inProgress.startWorking();
+    for (int i = 0; i < 4; i++) {
+      inProgress.tick();
+    }
+
+    Order waiting = new Order(1, "handle", null, handleIngr, 5);
+    h2.orderQueue.add(waiting);
+
+    Factory requesterFactory = new Factory("D3",
+            new FactoryType("DT", List.of("door")),
+            List.of(h2, h1),
+            reg);
+    requesterFactory.setExplicitSourcePolicy(SourcePolicy.SIMPLE_LAT);
+
+    int[] counter = {2};
+    requesterFactory.processRequest("door", null, counter, 0, 0, out);
+
+    assertEquals(2, h1.getQueueSize());
+    assertEquals(1, h2.getQueueSize());
+  }
+
+  @Test
+  void testSourceSelectionRecursiveLatencyUsesSupplierEstimate() {
+    Mine ironMine2 = new Mine("M2", ironRecipe);
+
+    Map<String, Integer> handleIngr = new HashMap<>();
+    handleIngr.put("iron", 1);
+    Recipe handle = new Recipe("handle", handleIngr, 5);
+
+    Map<String, Integer> doorIngr = new HashMap<>();
+    doorIngr.put("handle", 1);
+    Recipe door = new Recipe("door", doorIngr, 1);
+
+    Map<String, Recipe> reg = new HashMap<>();
+    reg.put("iron", ironRecipe);
+    reg.put("handle", handle);
+    reg.put("door", door);
+
+    FactoryType handleType = new FactoryType("HT", List.of("handle"));
+    Factory h1 = new Factory("H1", handleType, List.of(ironMine), reg);
+    Factory h2 = new Factory("H2", handleType, List.of(ironMine2), reg);
+
+    int[] preloadCounter = {0};
+    ironMine2.processRequest("iron", null, preloadCounter, 0, 0, out);
+    ironMine2.processRequest("iron", null, preloadCounter, 0, 0, out);
+    ironMine2.processRequest("iron", null, preloadCounter, 0, 0, out);
+
+    Factory requesterFactory = new Factory("D4",
+            new FactoryType("DT", List.of("door")),
+            List.of(h2, h1),
+            reg);
+    requesterFactory.setExplicitSourcePolicy(SourcePolicy.RECURSIVE_LAT);
+
+    ByteArrayOutputStream buf = new ByteArrayOutputStream();
+    PrintStream ps = new PrintStream(buf);
+    requesterFactory.processRequest("door", null, preloadCounter, 0, 2, ps);
+
+    assertEquals(1, h1.getQueueSize());
+    assertEquals(0, h2.getQueueSize());
+    assertTrue(buf.toString().contains("[source selection]: D4 (recursivelat)"));
+    assertTrue(buf.toString().contains("H2:9"));
+    assertTrue(buf.toString().contains("H1:6"));
+    assertTrue(buf.toString().contains("Selecting H1"));
+  }
+
+  @Test
   void testProcessRequestRejectedWhenPendingRemoval() {
-      // Lines 92-93: isPendingRemoval() → return early without adding to queue
-      handleFactory.markPendingRemoval();
-      int queueBefore = handleFactory.getQueueSize();
-      int[] counter = {100};
+    handleFactory.markPendingRemoval();
+    int queueBefore = handleFactory.getQueueSize();
+    int[] counter = {100};
 
-      handleFactory.processRequest("handle", null, counter, 0, 0, out);
+    handleFactory.processRequest("handle", null, counter, 0, 0, out);
 
-      assertEquals(queueBefore, handleFactory.getQueueSize());
+    assertEquals(queueBefore, handleFactory.getQueueSize());
   }
 }

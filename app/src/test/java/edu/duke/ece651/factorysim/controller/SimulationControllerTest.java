@@ -10,7 +10,9 @@ import org.junit.jupiter.api.Test;
 
 import edu.duke.ece651.factorysim.model.Building;
 import edu.duke.ece651.factorysim.model.BuildableBuildingType;
+import edu.duke.ece651.factorysim.model.RequestPolicy;
 import edu.duke.ece651.factorysim.model.Road;
+import edu.duke.ece651.factorysim.model.SourcePolicy;
 import edu.duke.ece651.factorysim.simulation.ProductionSimulation;
 import edu.duke.ece651.factorysim.simulation.Simulation;
 
@@ -25,11 +27,15 @@ public class SimulationControllerTest {
         controller.step(3);
         controller.finish();
         controller.connect("mineA", "factoryB");
+        controller.disconnect("mineA", "factoryB");
+        controller.removeBuilding("factoryB");
 
         verify(sim).request("iron", "mineA");
         verify(sim).step(3);
         verify(sim).finish();
         verify(sim).connect("mineA", "factoryB");
+        verify(sim).disconnect("mineA", "factoryB");
+        verify(sim).removeBuilding("factoryB");
     }
 
     @Test
@@ -49,6 +55,46 @@ public class SimulationControllerTest {
 
         controller.buildBuilding("B", "Type", 1, 2);
 
+        verifyNoMoreInteractions(sim);
+    }
+
+    @Test
+    public void testSetRequestPolicy_withProductionSimulation() {
+        ProductionSimulation sim = mock(ProductionSimulation.class);
+        when(sim.setRequestPolicyForBuilding("F1", RequestPolicy.READY)).thenReturn(true);
+        SimulationController controller = new SimulationController(sim);
+
+        assertTrue(controller.setRequestPolicy("F1", RequestPolicy.READY, false, false, false));
+        verify(sim).setRequestPolicyForBuilding("F1", RequestPolicy.READY);
+    }
+
+    @Test
+    public void testSetRequestPolicy_defaultTargetUsesBuiltInDefault() {
+        ProductionSimulation sim = mock(ProductionSimulation.class);
+        SimulationController controller = new SimulationController(sim);
+
+        assertTrue(controller.setRequestPolicy("default", null, true, true, false));
+        verify(sim).setDefaultRequestPolicy(RequestPolicy.FIFO);
+    }
+
+    @Test
+    public void testSetSourcePolicy_allTargetUsesReset() {
+        ProductionSimulation sim = mock(ProductionSimulation.class);
+        SimulationController controller = new SimulationController(sim);
+
+        assertTrue(controller.setSourcePolicy("*", null, true, false, true));
+        verify(sim).resetAllSourcePoliciesToDefault();
+    }
+
+    @Test
+    public void testSetPolicies_withNonProductionSimulation() {
+        Simulation sim = mock(Simulation.class);
+        SimulationController controller = new SimulationController(sim);
+
+        assertEquals(false, controller.setRequestPolicy(
+                "F1", RequestPolicy.SJF, false, false, false));
+        assertEquals(false, controller.setSourcePolicy(
+                "F1", SourcePolicy.RECURSIVE_LAT, false, false, false));
         verifyNoMoreInteractions(sim);
     }
 
