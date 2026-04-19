@@ -217,6 +217,53 @@ class StorageTest {
     }
 
     @Test
+    void testTotalQueuedLatencyUsesStockAndFallsBackToQueue() {
+        storage.receiveItem("bolt", 2, 0);
+        storage.onCycleStart(1);
+
+        assertEquals(-2, storage.getTotalQueuedLatency());
+
+        int[] counter = { 0 };
+        storage.processRequest("bolt", requester, counter, 1, 0, out);
+        storage.processRequest("bolt", requester, counter, 1, 0, out);
+
+        assertEquals(2, storage.getTotalQueuedLatency());
+    }
+
+    @Test
+    void testStorageEstimateUsesStockAndSourceFallback() {
+        Building.PlanningState stockedState = new Building.PlanningState();
+        storage.receiveItem("bolt", 1, 0);
+        storage.onCycleStart(1);
+
+        assertEquals(-1, storage.getEstimatedQueueSize(stockedState));
+        assertEquals(-1, storage.getSimpleLatencyScore("bolt", stockedState));
+        Building.EstimateResult stockedResult =
+                storage.estimateProductionLatency("bolt", stockedState, new java.util.HashSet<>());
+        assertEquals(0, stockedResult.getEstimatedLatency());
+
+        Storage emptyStorage = new Storage("Empty Storage", "bolt", 4, 1.0, List.of(boltMine));
+        Building.PlanningState emptyState = new Building.PlanningState();
+        Building.EstimateResult fallbackResult =
+                emptyStorage.estimateProductionLatency("bolt", emptyState, new java.util.HashSet<>());
+
+        assertEquals(1, fallbackResult.getEstimatedLatency());
+        assertEquals(1, emptyStorage.getEstimatedQueueSize(fallbackResult.getNextState()));
+    }
+
+    @Test
+    void testStorageEstimateRejectsWrongItemAndUnderConstruction() {
+        Building.PlanningState state = new Building.PlanningState();
+
+        assertTrue(storage.estimateProductionLatency(
+                "gear", state, new java.util.HashSet<>()).isUnreachable());
+
+        storage.markUnderConstruction(Map.of("wood", 1));
+        assertTrue(storage.estimateProductionLatency(
+                "bolt", state, new java.util.HashSet<>()).isUnreachable());
+    }
+
+    @Test
     void testReadyReportsAlwaysEmpty() {
         int[] counter = { 0 };
         storage.processRequest("bolt", requester, counter, 0, 0, out);
