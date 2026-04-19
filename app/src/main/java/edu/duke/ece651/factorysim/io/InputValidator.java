@@ -134,7 +134,7 @@ public class InputValidator {
                             "Buildable mine type '" + buildableType.getName()
                                     + "' must reference a raw-resource recipe");
                 }
-            } else if (buildableType.isStorage()) {
+            } else {
                 if (!recipeRegistry.containsKey(buildableType.getStores())) {
                     throw new IllegalArgumentException(
                             "Unknown recipe for buildable storage: "
