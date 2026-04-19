@@ -11,6 +11,8 @@ public class MainTest {
       "request 'iron' from 'factory1'\n" +
       "step 10\n" +
       "connect 'A' to 'B'\n" +
+      "disconnect 'A' from 'B'\n" +
+      "remove 'B'\n" +
       "finish\n";
     System.setIn(new ByteArrayInputStream(input.getBytes()));
      try {

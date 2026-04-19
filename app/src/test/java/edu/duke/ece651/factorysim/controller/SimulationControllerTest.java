@@ -78,12 +78,45 @@ public class SimulationControllerTest {
     }
 
     @Test
+    public void testSetRequestPolicy_allTargetUsesExplicitPolicyAndSingleReset() {
+        ProductionSimulation sim = mock(ProductionSimulation.class);
+        when(sim.resetRequestPolicyForBuilding("F1")).thenReturn(true);
+        SimulationController controller = new SimulationController(sim);
+
+        assertTrue(controller.setRequestPolicy("*", RequestPolicy.SJF, false, false, true));
+        assertTrue(controller.setRequestPolicy("F1", null, true, false, false));
+
+        verify(sim).setAllRequestPolicies(RequestPolicy.SJF);
+        verify(sim).resetRequestPolicyForBuilding("F1");
+    }
+
+    @Test
     public void testSetSourcePolicy_allTargetUsesReset() {
         ProductionSimulation sim = mock(ProductionSimulation.class);
         SimulationController controller = new SimulationController(sim);
 
         assertTrue(controller.setSourcePolicy("*", null, true, false, true));
         verify(sim).resetAllSourcePoliciesToDefault();
+    }
+
+    @Test
+    public void testSetSourcePolicy_defaultExplicitAllExplicitAndSingleReset() {
+        ProductionSimulation sim = mock(ProductionSimulation.class);
+        when(sim.resetSourcePolicyForBuilding("F1")).thenReturn(true);
+        when(sim.setSourcePolicyForBuilding("F2", SourcePolicy.SIMPLE_LAT)).thenReturn(true);
+        SimulationController controller = new SimulationController(sim);
+
+        assertTrue(controller.setSourcePolicy("default", SourcePolicy.RECURSIVE_LAT,
+                false, true, false));
+        assertTrue(controller.setSourcePolicy("*", SourcePolicy.QLEN, false, false, true));
+        assertTrue(controller.setSourcePolicy("F1", null, true, false, false));
+        assertTrue(controller.setSourcePolicy("F2", SourcePolicy.SIMPLE_LAT,
+                false, false, false));
+
+        verify(sim).setDefaultSourcePolicy(SourcePolicy.RECURSIVE_LAT);
+        verify(sim).setAllSourcePolicies(SourcePolicy.QLEN);
+        verify(sim).resetSourcePolicyForBuilding("F1");
+        verify(sim).setSourcePolicyForBuilding("F2", SourcePolicy.SIMPLE_LAT);
     }
 
     @Test
