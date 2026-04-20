@@ -1,92 +1,102 @@
 {
-    "types" : [
+    "types": [
         {
-            "name" : "door",
-            "recipes" : [
+            "name": "door",
+            "recipes": [
                 "door"
+            ],
+            "cost": [
+                {
+                    "item": "wood",
+                    "count": 2
+                },
+                {
+                    "item": "metal",
+                    "count": 2
+                }
             ]
         },
         {
-            "name" : "handle",
-            "recipes" : [
+            "name": "handle",
+            "recipes": [
                 "handle"
             ]
         },
         {
-            "name" : "hinge",
-            "recipes" : [
+            "name": "hinge",
+            "recipes": [
                 "hinge"
             ]
         }
     ],
-    "buildings" : [
+    "buildings": [
         {
-            "name" : "D",
-            "type" : "door",
-            "sources" : [
+            "name": "D",
+            "type": "door",
+            "sources": [
                 "W",
                 "Hi",
                 "Ha"
             ]
         },
         {
-            "name" : "Ha",
-            "type" : "handle",
-            "sources" : [
+            "name": "Ha",
+            "type": "handle",
+            "sources": [
                 "M"
             ]
         },
         {
-            "name" : "Hi",
-            "type" : "hinge",
-            "sources" : [
+            "name": "Hi",
+            "type": "hinge",
+            "sources": [
                 "M"
             ]
         },
         {
-            "name" : "W",
-            "mine" : "wood",
-            "sources" : []
+            "name": "W",
+            "mine": "wood",
+            "sources": []
         },
         {
-            "name" : "M",
-            "mine" : "metal",
-            "sources" : []
+            "name": "M",
+            "mine": "metal",
+            "sources": []
         }
     ],
-    "recipes" : [
+    "recipes": [
         {
-            "output" : "door",
-            "ingredients" : {
-                "wood" : 1,
-                "handle" : 1,
-                "hinge" : 3
+            "output": "door",
+            "ingredients": {
+                "wood": 1,
+                "handle": 1,
+                "hinge": 3
             },
-            "latency" : 12
+            "latency": 12
         },
         {
-            "output" : "handle",
-            "ingredients" : {
-                "metal" : 1
+            "output": "handle",
+            "ingredients": {
+                "metal": 1
             },
-            "latency" : 5
+            "latency": 5
         },
         {
-            "output" : "hinge",
-            "ingredients" : {
-                "metal" : 1
+            "output": "hinge",
+            "ingredients": {
+                "metal": 1
             },
-            "latency" : 1
+            "latency": 1
         },
         {
-            "output" : "wood",
-            "ingredients" : {},
-            "latency" : 1
+            "output": "wood",
+            "ingredients": {},
+            "latency": 1
         },
         {
-            "output" : "metal",
-            "ingredients" : {},
-            "latency" : 1
+            "output": "metal",
+            "ingredients": {},
+            "latency": 1
         }
     ]
 }

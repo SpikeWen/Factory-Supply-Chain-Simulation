@@ -1,0 +1,19 @@
+{
+  "types": [
+    { "name": "gearFactory", "recipes": ["gear"] },
+    {
+      "name": "mysteryType",
+      "type": "monorail",
+      "info": {},
+      "cost": []
+    }
+  ],
+  "buildings": [
+    { "name": "G", "type": "gearFactory", "sources": ["M"] },
+    { "name": "M", "mine": "iron",        "sources": [] }
+  ],
+  "recipes": [
+    { "output": "gear", "ingredients": { "iron": 1 }, "latency": 2 },
+    { "output": "iron", "ingredients": {}, "latency": 1 }
+  ]
+}
