@@ -1,0 +1,13 @@
+{
+  "types": [
+    { "name": "gearFactory", "recipes": ["gear"] }
+  ],
+  "buildings": [
+    { "name": "G's", "type": "gearFactory", "sources": ["M"] },
+    { "name": "M",   "mine": "iron",        "sources": [] }
+  ],
+  "recipes": [
+    { "output": "gear", "ingredients": { "iron": 1 }, "latency": 2 },
+    { "output": "iron", "ingredients": {}, "latency": 1 }
+  ]
+}
