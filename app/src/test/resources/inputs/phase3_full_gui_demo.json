@@ -1,0 +1,144 @@
+{
+  "types": [
+    {
+      "name": "gearFactory",
+      "type": "factory",
+      "info": {
+        "recipes": [
+          "gear"
+        ]
+      },
+      "cost": [
+        {
+          "item": "wood",
+          "count": 1
+        },
+        {
+          "item": "iron",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "name": "plateFactory",
+      "type": "factory",
+      "info": {
+        "recipes": [
+          "plate"
+        ]
+      },
+      "cost": [
+        {
+          "item": "wood",
+          "count": 1
+        },
+        {
+          "item": "iron",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "name": "ironMineType",
+      "type": "mine",
+      "info": {
+        "mine": "iron"
+      },
+      "cost": [
+        {
+          "item": "wood",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "name": "gearStorageType",
+      "type": "storage",
+      "info": {
+        "stores": "gear",
+        "capacity": 5,
+        "priority": 1.0
+      },
+      "cost": [
+        {
+          "item": "wood",
+          "count": 1
+        }
+      ]
+    }
+  ],
+  "roadCost": [
+    {
+      "item": "wood",
+      "count": 1
+    }
+  ],
+  "buildings": [
+    {
+      "name": "G",
+      "type": "gearFactory",
+      "x": 5,
+      "y": 4,
+      "sources": [
+        "I",
+        "J"
+      ]
+    },
+    {
+      "name": "P",
+      "type": "plateFactory",
+      "x": 5,
+      "y": 7,
+      "sources": [
+        "J"
+      ]
+    },
+    {
+      "name": "I",
+      "mine": "iron",
+      "x": 2,
+      "y": 4,
+      "sources": []
+    },
+    {
+      "name": "J",
+      "mine": "iron",
+      "x": 2,
+      "y": 7,
+      "sources": []
+    },
+    {
+      "name": "W",
+      "mine": "wood",
+      "x": 2,
+      "y": 10,
+      "sources": []
+    }
+  ],
+  "recipes": [
+    {
+      "output": "gear",
+      "ingredients": {
+        "iron": 1
+      },
+      "latency": 2
+    },
+    {
+      "output": "plate",
+      "ingredients": {
+        "iron": 1
+      },
+      "latency": 1
+    },
+    {
+      "output": "iron",
+      "ingredients": {},
+      "latency": 1
+    },
+    {
+      "output": "wood",
+      "ingredients": {},
+      "latency": 1
+    }
+  ]
+}
