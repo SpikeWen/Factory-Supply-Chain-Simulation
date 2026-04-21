@@ -756,6 +756,77 @@ class FXAppTest {
     }
 
     @Test
+    void testInitDropdownsPopulatesBuildableTypesAndDefaultsPolicyTarget() throws Exception {
+        FXApp app = new FXApp();
+        BuildRecordingController controller =
+                new BuildRecordingController(List.of(new MineBuilding("A")));
+        controller.buildableTypes.add(new edu.duke.ece651.factorysim.model.BuildableBuildingType(
+                "StorageType",
+                edu.duke.ece651.factorysim.model.BuildableBuildingType.STORAGE,
+                List.of(),
+                null,
+                "gear",
+                5,
+                1.0,
+                List.of()));
+        set(app, "controller", controller);
+
+        Method initDropdowns = FXApp.class.getDeclaredMethod("initDropdowns");
+        initDropdowns.setAccessible(true);
+        initDropdowns.invoke(app);
+
+        ComboBox<?> buildTypeBox = (ComboBox<?>) get(app, "buildTypeBox");
+        ComboBox<?> policyTargetBox = (ComboBox<?>) get(app, "policyTargetBox");
+
+        assertEquals(List.of("StorageType"), buildTypeBox.getItems());
+        assertEquals("default", policyTargetBox.getValue());
+    }
+
+    @Test
+    void testInitPolicyControlsSetsDefaultTargetWhenUnset() throws Exception {
+        FXApp app = new FXApp();
+
+        Method initPolicyControls = FXApp.class.getDeclaredMethod("initPolicyControls");
+        initPolicyControls.setAccessible(true);
+        initPolicyControls.invoke(app);
+
+        ComboBox<?> targetBox = (ComboBox<?>) get(app, "policyTargetBox");
+        ComboBox<?> typeBox = (ComboBox<?>) get(app, "policyTypeBox");
+
+        assertEquals("default", targetBox.getValue());
+        assertEquals("request", typeBox.getValue());
+    }
+
+    @Test
+    void testRestoreSelectionFallsBackToFirstItemWhenValueMissing() throws Exception {
+        FXApp app = new FXApp();
+        ComboBox<String> comboBox = new ComboBox<>();
+        comboBox.getItems().addAll("first", "second");
+
+        Method restoreSelection = FXApp.class.getDeclaredMethod(
+                "restoreSelection", ComboBox.class, String.class);
+        restoreSelection.setAccessible(true);
+        restoreSelection.invoke(app, comboBox, "missing");
+
+        assertEquals("first", comboBox.getValue());
+    }
+
+    @Test
+    void testStyleButtonCoversSecondaryAndDefaultKinds() throws Exception {
+        FXApp app = new FXApp();
+        Method styleButton = FXApp.class.getDeclaredMethod("styleButton", Button.class, int.class);
+        styleButton.setAccessible(true);
+
+        Button secondary = new Button("Secondary");
+        styleButton.invoke(app, secondary, 2);
+        assertTrue(secondary.getStyleClass().contains("btn-secondary"));
+
+        Button fallback = new Button("Fallback");
+        styleButton.invoke(app, fallback, -1);
+        assertTrue(fallback.getStyleClass().contains("btn-primary"));
+    }
+
+    @Test
     void testHandleApplyPolicyActionRoutesToController() throws Exception {
         FXApp app = new FXApp();
         RecordingController controller =
@@ -1505,6 +1576,25 @@ class FXAppTest {
         assertTrue(bs > 0);
         assertTrue(rs > 0);
         assertTrue(lw > 0);
+    }
+
+    @Test
+    void testCreateStorageIconAndStorageBuildingBranch() throws Exception {
+        FXApp app = new FXApp();
+        Method createBuildingIcon = FXApp.class.getDeclaredMethod(
+                "createBuildingIcon", Building.class, double.class, double.class);
+        Method createStorageIcon = FXApp.class.getDeclaredMethod(
+                "createStorageIcon", double.class, double.class);
+        createBuildingIcon.setAccessible(true);
+        createStorageIcon.setAccessible(true);
+
+        Node storageIcon = (Node) createBuildingIcon.invoke(app, new StorageBuilding("S"), 10.0, 20.0);
+        Node directStorageIcon = (Node) createStorageIcon.invoke(app, 10.0, 20.0);
+
+        assertTrue(storageIcon instanceof javafx.scene.Group);
+        assertTrue(directStorageIcon instanceof javafx.scene.Group);
+        assertEquals(4, ((javafx.scene.Group) storageIcon).getChildren().size());
+        assertEquals(4, ((javafx.scene.Group) directStorageIcon).getChildren().size());
     }
 
     @Test
