@@ -193,10 +193,10 @@ class FXAppTest {
         Rectangle placedRect = nodes.get("Placed");
         assertNotNull(originRect);
         assertNotNull(placedRect);
-        assertEquals(62.0, originRect.getX());
-        assertEquals(62.0, originRect.getY());
-        assertEquals(162.0, placedRect.getX());
-        assertEquals(212.0, placedRect.getY());
+        assertEquals(65.0, originRect.getX());
+        assertEquals(65.0, originRect.getY());
+        assertEquals(181.0, placedRect.getX());
+        assertEquals(239.0, placedRect.getY());
 
         boolean hasOriginName = mapPane.getChildren().stream()
                 .filter(Label.class::isInstance)
@@ -395,8 +395,8 @@ class FXAppTest {
         redrawConnections.invoke(app);
 
         Rectangle after = ((Map<String, Rectangle>) get(app, "buildingNodes")).get("A");
-        assertEquals(62.0, beforeY);
-        assertEquals(112.0, after.getY());
+        assertEquals(65.0, beforeY);
+        assertEquals(123.0, after.getY());
     }
 
     @Test

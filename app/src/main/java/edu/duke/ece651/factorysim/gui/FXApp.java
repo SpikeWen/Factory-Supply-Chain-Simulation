@@ -8,11 +8,14 @@ import edu.duke.ece651.factorysim.model.RequestPolicy;
 import edu.duke.ece651.factorysim.model.Road;
 import edu.duke.ece651.factorysim.model.SourcePolicy;
 import edu.duke.ece651.factorysim.simulation.Simulation;
+import javafx.animation.Interpolator;
 import javafx.animation.KeyFrame;
+import javafx.animation.KeyValue;
 import javafx.animation.Timeline;
 import javafx.application.Application;
 import javafx.application.Platform;
 import javafx.geometry.Pos;
+import javafx.scene.Group;
 import javafx.scene.Node;
 import javafx.scene.Cursor;
 import javafx.scene.Scene;
@@ -23,24 +26,29 @@ import javafx.scene.paint.LinearGradient;
 import javafx.scene.paint.CycleMethod;
 import javafx.scene.paint.Stop;
 import javafx.scene.effect.DropShadow;
+import javafx.scene.effect.Glow;
 import javafx.scene.shape.Line;
 import javafx.scene.shape.Polygon;
 import javafx.scene.shape.Rectangle;
+import javafx.scene.shape.Circle;
 import javafx.stage.Stage;
 import javafx.util.Duration;
 
 import java.util.*;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public class FXApp extends Application {
     private static final int MAP_WIDTH = 1000;
     private static final int MAP_HEIGHT = 700;
-    private static final int GRID_SIZE = 50;
-    private static final int BUILDING_SIZE = 26;
-    private static final int ROAD_SIZE = 14;
-    private static final int ROAD_LINK_WIDTH = 10;
+    private static final int GRID_SIZE = 58;
+    private static final int BUILDING_SIZE = 44;
+    private static final int ROAD_SIZE = 18;
+    private static final int ROAD_LINK_WIDTH = 12;
     private static final String GRID_NODE = "grid";
     private static final String ROAD_NODE = "road";
     private static final String BUILDING_NODE = "building";
+    private static final String CARGO_NODE = "cargo";
     private static final String DEFAULT_POLICY_TARGET = "default";
     private static final String ALL_POLICY_TARGET = "*";
     private static final String REQUEST_POLICY_TYPE = "request";
@@ -50,6 +58,10 @@ public class FXApp extends Application {
     private static final int BUTTON_DANGER = 3;
     private static final int BUTTON_WARNING = 4;
     private static final int BUTTON_CHIP = 5;
+    private static final Pattern IN_TRANSIT_PATTERN = Pattern.compile(
+            "^\\[in transit\\]:\\s+(.+?)\\s+from\\s+(.+?)\\s+to\\s+(.+?),\\s+arrives at cycle\\s+(\\d+)$");
+    private static final Pattern DELIVERED_PATTERN = Pattern.compile(
+            "^\\[ingredient delivered\\]:\\s+(.+?)\\s+to\\s+(.+?)\\s+from\\s+(.+?)\\s+on cycle\\s+(\\d+)$");
 
     private SimulationController controller;
     private Pane mapPane;
@@ -80,10 +92,37 @@ public class FXApp extends Application {
     private Button realtimeToggleBtn;
 
     private TextArea logArea;
+    private VBox logMessagesBox;
+    private ScrollPane logMessagesScroll;
     private final StringBuilder logLineBuffer = new StringBuilder();
     private Timeline realtimeTimeline;
     private boolean realtimeRunning = false;
     private int realtimeStepsPerSecond = 1;
+    private final Map<String, Deque<TransitAnimation>> activeTransitAnimations = new HashMap<>();
+
+    private static final class TransitEvent {
+        private final String itemName;
+        private final String sourceName;
+        private final String targetName;
+        private final int cycle;
+
+        private TransitEvent(String itemName, String sourceName, String targetName, int cycle) {
+            this.itemName = itemName;
+            this.sourceName = sourceName;
+            this.targetName = targetName;
+            this.cycle = cycle;
+        }
+    }
+
+    private static final class TransitAnimation {
+        private final Node node;
+        private final Timeline timeline;
+
+        private TransitAnimation(Node node, Timeline timeline) {
+            this.node = node;
+            this.timeline = timeline;
+        }
+    }
 
     /**
      * Entry point for JavaFX application.
@@ -156,9 +195,18 @@ public class FXApp extends Application {
         styleButton(v0, BUTTON_CHIP);
         styleButton(v1, BUTTON_CHIP);
         styleButton(v2, BUTTON_CHIP);
-        v0.setOnAction(e -> { controller.setVerbosity(0); setStatus("Verbosity set to 0"); });
-        v1.setOnAction(e -> { controller.setVerbosity(1); setStatus("Verbosity set to 1"); });
-        v2.setOnAction(e -> { controller.setVerbosity(2); setStatus("Verbosity set to 2"); });
+        v0.setOnAction(e -> {
+            controller.setVerbosity(0);
+            setStatus("Verbosity set to 0");
+        });
+        v1.setOnAction(e -> {
+            controller.setVerbosity(1);
+            setStatus("Verbosity set to 1");
+        });
+        v2.setOnAction(e -> {
+            controller.setVerbosity(2);
+            setStatus("Verbosity set to 2");
+        });
         HBox verboseBox = new HBox(6, verboseTitle, v0, v1, v2);
         verboseBox.setAlignment(Pos.CENTER);
 
@@ -167,7 +215,8 @@ public class FXApp extends Application {
         topbar.getStyleClass().add("topbar");
         root.setTop(topbar);
 
-        // ---------- Status / transport labels (go inside status dock below map) ----------
+        // ---------- Status / transport labels (go inside status dock below map)
+        // ----------
         statusLabel = new Label("Loading simulation...");
         statusLabel.setWrapText(true);
         statusLabel.getStyleClass().add("status-strip");
@@ -192,8 +241,8 @@ public class FXApp extends Application {
         mapScrollPane.setPannable(true);
         // Fit true means "stretch content to viewport if viewport is larger" —
         // combined with a min size of MAP_WIDTH x MAP_HEIGHT, this gives us:
-        //   • viewport >= map: content stretches to fill, no blank space in fullscreen
-        //   • viewport <  map: content keeps min size, scrollbars appear in both axes
+        // • viewport >= map: content stretches to fill, no blank space in fullscreen
+        // • viewport < map: content keeps min size, scrollbars appear in both axes
         mapScrollPane.setFitToHeight(false);
         mapScrollPane.setFitToWidth(false);
         mapScrollPane.setMinWidth(0);
@@ -258,7 +307,8 @@ public class FXApp extends Application {
 
         Button disconnectBtn = new Button("Disconnect");
         styleButton(disconnectBtn, BUTTON_DANGER);
-        disconnectBtn.setOnAction(e -> handleDisconnectAction(disconnectSrcBox.getValue(), disconnectDstBox.getValue()));
+        disconnectBtn
+                .setOnAction(e -> handleDisconnectAction(disconnectSrcBox.getValue(), disconnectDstBox.getValue()));
 
         Button removeBtn = new Button("Remove Building");
         styleButton(removeBtn, BUTTON_DANGER);
@@ -285,8 +335,21 @@ public class FXApp extends Application {
         logArea.setPromptText("Simulation log will appear here…");
         logArea.setPrefRowCount(4);
         logArea.setPrefHeight(90);
-        logArea.setMinHeight(70);
-        logArea.setMaxHeight(110);
+        logArea.setMinHeight(92);
+        logArea.setMaxHeight(140);
+        logArea.setManaged(false);
+        logArea.setVisible(false);
+
+        logMessagesBox = new VBox(4);
+        logMessagesBox.getStyleClass().add("log-message-list");
+        logMessagesScroll = new ScrollPane(logMessagesBox);
+        logMessagesScroll.setFitToWidth(true);
+        logMessagesScroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+        logMessagesScroll.setVbarPolicy(ScrollPane.ScrollBarPolicy.AS_NEEDED);
+        logMessagesScroll.getStyleClass().add("log-message-scroll");
+        logMessagesScroll.setPrefHeight(114);
+        logMessagesScroll.setMinHeight(102);
+        logMessagesScroll.setMaxHeight(154);
 
         // ---------- Side panel cards ----------
         HBox stepRow = new HBox(8, stepInput, stepBtn);
@@ -335,13 +398,13 @@ public class FXApp extends Application {
                 simCard, realtimeCard, requestCard, buildingCard,
                 connectCard, disconnectCard, removeCard, policyCard);
         rightPanel.getStyleClass().add("side-panel");
-        rightPanel.setPrefWidth(298);
+        rightPanel.setPrefWidth(316);
 
         ScrollPane rightScrollPane = new ScrollPane(rightPanel);
         rightScrollPane.setFitToWidth(true);
-        rightScrollPane.setPrefWidth(320);
-        rightScrollPane.setMinWidth(320);
-        rightScrollPane.setMaxWidth(330);
+        rightScrollPane.setPrefWidth(344);
+        rightScrollPane.setMinWidth(344);
+        rightScrollPane.setMaxWidth(356);
         rightScrollPane.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
         // Always show the vertical scrollbar so users discover hidden cards.
         rightScrollPane.setVbarPolicy(ScrollPane.ScrollBarPolicy.ALWAYS);
@@ -352,7 +415,7 @@ public class FXApp extends Application {
         Label logTitle = new Label("Status & Messages");
         logTitle.getStyleClass().add("status-dock-title");
 
-        VBox statusDock = new VBox(6, logTitle, logArea, statusLabel, transportLabel);
+        VBox statusDock = new VBox(10, logTitle, logMessagesScroll, statusLabel, transportLabel);
         statusDock.getStyleClass().add("status-dock");
         statusDock.setMinHeight(Region.USE_PREF_SIZE);
 
@@ -566,6 +629,10 @@ public class FXApp extends Application {
         return ROAD_LINK_WIDTH;
     }
 
+    private boolean visualAnimationsEnabled() {
+        return System.getProperty("test.env") == null;
+    }
+
     /**
      * Draws grid background.
      */
@@ -586,29 +653,21 @@ public class FXApp extends Application {
         double gridWidth = width + GRID_SIZE;
         double gridHeight = height + GRID_SIZE;
 
-        // Minor grid lines (at GRID_SIZE) + major accent every 5 cells.
-        // Dark, near-black strokes for strong visibility against the light map.
-        int index = 0;
         for (double x = 0; x <= gridWidth; x += GRID_SIZE) {
             Line line = new Line(x, 0, x, height);
-            boolean major = (index % 5 == 0);
             line.setStroke(Color.BLACK);
-            line.setStrokeWidth(major ? 1.2 : 1.0);
-            line.setOpacity(major ? 0.75 : 0.35);
+            line.setStrokeWidth(1.0);
+            line.setOpacity(0.36);
             line.setUserData(GRID_NODE);
             mapPane.getChildren().add(line);
-            index++;
         }
-        index = 0;
         for (double y = 0; y <= gridHeight; y += GRID_SIZE) {
             Line line = new Line(0, y, width, y);
-            boolean major = (index % 5 == 0);
             line.setStroke(Color.BLACK);
-            line.setStrokeWidth(major ? 1.2 : 1.0);
-            line.setOpacity(major ? 0.75 : 0.35);
+            line.setStrokeWidth(1.0);
+            line.setOpacity(0.36);
             line.setUserData(GRID_NODE);
             mapPane.getChildren().add(line);
-            index++;
         }
     }
 
@@ -645,7 +704,11 @@ public class FXApp extends Application {
             rect.setArcWidth(10);
             rect.setArcHeight(10);
             rect.setUserData(BUILDING_NODE);
-            rect.setEffect(new DropShadow(4, 0, 1, Color.rgb(15, 23, 42, 0.25)));
+            rect.setEffect(new DropShadow(2.5, 0, 1, Color.rgb(15, 23, 42, 0.12)));
+
+            Node icon = createBuildingIcon(b, x, y);
+            icon.setMouseTransparent(true);
+            icon.setUserData(BUILDING_NODE);
 
             Label name = new Label(b.getName());
             name.setMinWidth(BUILDING_SIZE);
@@ -655,7 +718,7 @@ public class FXApp extends Application {
             name.setStyle("-fx-font-size: 10px; -fx-font-weight: bold; -fx-text-fill: white;"
                     + " -fx-effect: dropshadow(one-pass-box, rgba(0,0,0,0.55), 2, 0.5, 0, 1);");
             name.setLayoutX(x);
-            name.setLayoutY(y + 6);
+            name.setLayoutY(y + BUILDING_SIZE - 16);
             name.setMouseTransparent(true);
             name.setUserData(BUILDING_NODE);
 
@@ -674,22 +737,122 @@ public class FXApp extends Application {
 
             rect.setOnMouseClicked(e -> handleClick(b, rect));
 
-            mapPane.getChildren().addAll(rect, name, coord);
+            mapPane.getChildren().addAll(rect, icon, name, coord);
             buildingNodes.put(b.getName(), rect);
         }
+    }
+
+    private Node createBuildingIcon(Building building, double x, double y) {
+        String type = building.getClass().getSimpleName().toLowerCase();
+        if (type.contains("mine")) {
+            return createMineIcon(x, y);
+        }
+        if (type.contains("storage")) {
+            return createStorageIcon(x, y);
+        }
+        return createFactoryIcon(x, y);
+    }
+
+    private Node createMineIcon(double x, double y) {
+        double left = x + 8;
+        double top = y + 10;
+
+        Rectangle cart = new Rectangle(left + 3, top + 7, 20, 9);
+        cart.setArcWidth(4);
+        cart.setArcHeight(4);
+        cart.setFill(Color.rgb(255, 255, 255, 0.93));
+        cart.setStroke(Color.rgb(15, 23, 42, 0.16));
+        cart.setStrokeWidth(0.8);
+
+        Line rim = new Line(left + 5, top + 8, left + 21, top + 8);
+        rim.setStroke(Color.web("#1f2937"));
+        rim.setStrokeWidth(1.4);
+        rim.setOpacity(0.6);
+
+        Circle wheel1 = new Circle(left + 8, top + 18, 2.2, Color.web("#1f2937"));
+        Circle wheel2 = new Circle(left + 18, top + 18, 2.2, Color.web("#1f2937"));
+
+        Circle ore1 = new Circle(left + 8, top + 5.5, 2.1, Color.web("#e2e8f0"));
+        Circle ore2 = new Circle(left + 13, top + 4.0, 2.4, Color.web("#f8fafc"));
+        Circle ore3 = new Circle(left + 18, top + 5.7, 2.0, Color.web("#cbd5e1"));
+
+        Line shaft = new Line(left + 20, top + 3, left + 28, top + 11);
+        shaft.setStroke(Color.web("#1f2937"));
+        shaft.setStrokeWidth(2.1);
+        shaft.setOpacity(0.9);
+
+        Line head1 = new Line(left + 18.5, top + 5, left + 24, top + 1);
+        head1.setStroke(Color.web("#1f2937"));
+        head1.setStrokeWidth(1.9);
+        head1.setOpacity(0.9);
+
+        Line head2 = new Line(left + 23, top + 9, left + 28.5, top + 5.5);
+        head2.setStroke(Color.web("#1f2937"));
+        head2.setStrokeWidth(1.9);
+        head2.setOpacity(0.9);
+
+        return new Group(cart, rim, wheel1, wheel2, ore1, ore2, ore3, shaft, head1, head2);
+    }
+
+    private Node createFactoryIcon(double x, double y) {
+        double left = x + 10;
+        double top = y + 9;
+
+        Rectangle body = new Rectangle(left, top + 8, 24, 11);
+        body.setArcWidth(4);
+        body.setArcHeight(4);
+        body.setFill(Color.rgb(255, 255, 255, 0.92));
+
+        Rectangle roof = new Rectangle(left + 2, top + 2, 15, 8);
+        roof.setFill(Color.rgb(255, 255, 255, 0.92));
+
+        Rectangle chimney = new Rectangle(left + 18, top, 4, 10);
+        chimney.setFill(Color.rgb(255, 255, 255, 0.92));
+
+        Rectangle window1 = new Rectangle(left + 5, top + 12, 3, 3);
+        Rectangle window2 = new Rectangle(left + 10, top + 12, 3, 3);
+        Rectangle window3 = new Rectangle(left + 15, top + 12, 3, 3);
+        window1.setFill(Color.web("#60a5fa"));
+        window2.setFill(Color.web("#60a5fa"));
+        window3.setFill(Color.web("#60a5fa"));
+
+        return new Group(body, roof, chimney, window1, window2, window3);
+    }
+
+    private Node createStorageIcon(double x, double y) {
+        double left = x + 9;
+        double top = y + 10;
+
+        Rectangle body = new Rectangle(left, top + 5, 26, 14);
+        body.setArcWidth(4);
+        body.setArcHeight(4);
+        body.setFill(Color.rgb(255, 255, 255, 0.9));
+
+        Polygon roof = new Polygon(
+                left - 1, top + 6,
+                left + 13, top,
+                left + 27, top + 6);
+        roof.setFill(Color.rgb(255, 255, 255, 0.96));
+
+        Rectangle door = new Rectangle(left + 10, top + 10, 6, 9);
+        door.setArcWidth(3);
+        door.setArcHeight(3);
+        door.setFill(Color.web("#d97706"));
+
+        Circle knob = new Circle(left + 14.5, top + 14.5, 1.1, Color.rgb(255, 255, 255, 0.95));
+
+        return new Group(body, roof, door, knob);
     }
 
     private LinearGradient buildingGradient(Color base, boolean underConstruction) {
         if (underConstruction) {
             return new LinearGradient(0, 0, 0, 1, true, CycleMethod.NO_CYCLE,
-                    new Stop(0, Color.web("#e2e8f0")),
-                    new Stop(1, Color.web("#94a3b8")));
+                    new Stop(0, Color.web("#d7dee6")),
+                    new Stop(1, Color.web("#d7dee6")));
         }
-        Color top = base.deriveColor(0, 1.0, 1.15, 1.0);
-        Color bottom = base.deriveColor(0, 1.1, 0.82, 1.0);
         return new LinearGradient(0, 0, 0, 1, true, CycleMethod.NO_CYCLE,
-                new Stop(0, top),
-                new Stop(1, bottom));
+                new Stop(0, base),
+                new Stop(1, base));
     }
 
     /**
@@ -701,9 +864,12 @@ public class FXApp extends Application {
         }
         String type = b.getClass().getSimpleName().toLowerCase();
 
-        if (type.contains("mine")) return Color.ORANGE;
-        if (type.contains("factory")) return Color.CORNFLOWERBLUE;
-        if (type.contains("storage")) return Color.GOLD;
+        if (type.contains("mine"))
+            return Color.ORANGE;
+        if (type.contains("factory"))
+            return Color.CORNFLOWERBLUE;
+        if (type.contains("storage"))
+            return Color.GOLD;
 
         return Color.GRAY;
     }
@@ -1003,8 +1169,8 @@ public class FXApp extends Application {
      */
     private void redrawConnections() {
         updateMapViewport();
-        mapPane.getChildren().removeIf(node ->
-                GRID_NODE.equals(node.getUserData()) || ROAD_NODE.equals(node.getUserData()));
+        mapPane.getChildren()
+                .removeIf(node -> GRID_NODE.equals(node.getUserData()) || ROAD_NODE.equals(node.getUserData()));
 
         drawGrid();
         redrawBuildings();
@@ -1168,8 +1334,8 @@ public class FXApp extends Application {
     }
 
     private List<Road> findAdjacentRoadsThatReachTarget(Building source,
-                                                        Building target,
-                                                        Map<String, Road> roadsByPosition) {
+            Building target,
+            Map<String, Road> roadsByPosition) {
         List<Road> matches = new ArrayList<>();
         int[][] dirs = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
         for (int[] dir : dirs) {
@@ -1187,8 +1353,8 @@ public class FXApp extends Application {
     }
 
     private boolean roadReachesBuilding(Road startRoad,
-                                        Building target,
-                                        Map<String, Road> roadsByPosition) {
+            Building target,
+            Map<String, Road> roadsByPosition) {
         String targetKey = roadKey(target.getX(), target.getY());
         Deque<Road> queue = new ArrayDeque<>();
         Set<String> visited = new HashSet<>();
@@ -1223,9 +1389,9 @@ public class FXApp extends Application {
     }
 
     private void drawBuildingRoadConnector(Rectangle building,
-                                           int roadGridX,
-                                           int roadGridY,
-                                           boolean towardRoad) {
+            int roadGridX,
+            int roadGridY,
+            boolean towardRoad) {
         double buildingCenterX = building.getX() + building.getWidth() / 2;
         double buildingCenterY = building.getY() + building.getHeight() / 2;
         double roadCenterX = toCellCenterX(roadGridX);
@@ -1251,6 +1417,19 @@ public class FXApp extends Application {
         } else {
             drawArrow(roadCenterX, roadCenterY, startX, startY);
         }
+    }
+
+    private double[] connectorPointToward(Rectangle building, double toX, double toY) {
+        double buildingCenterX = building.getX() + building.getWidth() / 2;
+        double buildingCenterY = building.getY() + building.getHeight() / 2;
+        double dx = toX - buildingCenterX;
+        double dy = toY - buildingCenterY;
+        double offset = Math.min(building.getWidth(), building.getHeight()) / 2;
+
+        if (Math.abs(dx) >= Math.abs(dy)) {
+            return new double[] { buildingCenterX + Math.signum(dx) * offset, buildingCenterY };
+        }
+        return new double[] { buildingCenterX, buildingCenterY + Math.signum(dy) * offset };
     }
 
     private double toScreenX(int gridX) {
@@ -1371,13 +1550,24 @@ public class FXApp extends Application {
 
         addRoadTile(currentX, currentY);
 
-        while (currentX != x2 || currentY != y2) {
+        while (Math.abs(currentX - x2) > 0.001 || Math.abs(currentY - y2) > 0.001) {
             double prevX = currentX;
             double prevY = currentY;
-            if (currentX != x2) {
-                currentX += stepX;
+            if (Math.abs(currentX - x2) > 0.001) {
+                double nextX = currentX + stepX;
+                if ((stepX > 0 && nextX > x2) || (stepX < 0 && nextX < x2) || stepX == 0) {
+                    nextX = x2;
+                }
+                currentX = nextX;
             } else {
-                currentY += stepY;
+                double nextY = currentY + stepY;
+                if ((stepY > 0 && nextY > y2) || (stepY < 0 && nextY < y2) || stepY == 0) {
+                    nextY = y2;
+                }
+                currentY = nextY;
+            }
+            if (Math.abs(prevX - currentX) <= 0.001 && Math.abs(prevY - currentY) <= 0.001) {
+                break;
             }
             addRoadLink(prevX, prevY, currentX, currentY);
             addRoadTile(currentX, currentY);
@@ -1387,20 +1577,29 @@ public class FXApp extends Application {
     }
 
     private void addRoadLink(double x1, double y1, double x2, double y2) {
-        Line roadLink = new Line(x1, y1, x2, y2);
-        roadLink.setStroke(Color.web("#1f2937"));
-        roadLink.setStrokeWidth(currentRoadLinkWidth());
-        roadLink.setOpacity(0.95);
-        roadLink.setUserData(ROAD_NODE);
-        mapPane.getChildren().add(roadLink);
+        Line roadBase = new Line(x1, y1, x2, y2);
+        roadBase.setStroke(Color.web("#5f7288"));
+        roadBase.setStrokeWidth(currentRoadLinkWidth());
+        roadBase.setOpacity(0.72);
+        roadBase.setUserData(ROAD_NODE);
+        mapPane.getChildren().add(roadBase);
 
-        Line roadStripe = new Line(x1, y1, x2, y2);
-        roadStripe.setStroke(Color.web("#fbbf24"));
-        roadStripe.setStrokeWidth(1.8);
-        roadStripe.getStrokeDashArray().addAll(7.0, 7.0);
-        roadStripe.setOpacity(0.85);
-        roadStripe.setUserData(ROAD_NODE);
-        mapPane.getChildren().add(roadStripe);
+        Line roadFlow = new Line(x1, y1, x2, y2);
+        roadFlow.setStroke(Color.web("#8bd1ff"));
+        roadFlow.setStrokeWidth(2.4);
+        roadFlow.getStrokeDashArray().addAll(10.0, 10.0);
+        roadFlow.setOpacity(0.9);
+        roadFlow.setEffect(new Glow(0.32));
+        roadFlow.setUserData(ROAD_NODE);
+        mapPane.getChildren().add(roadFlow);
+
+        if (visualAnimationsEnabled()) {
+            Timeline flow = new Timeline(
+                    new KeyFrame(Duration.ZERO, new KeyValue(roadFlow.strokeDashOffsetProperty(), 0)),
+                    new KeyFrame(Duration.millis(600), new KeyValue(roadFlow.strokeDashOffsetProperty(), -20)));
+            flow.setCycleCount(Timeline.INDEFINITE);
+            flow.play();
+        }
     }
 
     private void addRoadTile(double centerX, double centerY) {
@@ -1410,13 +1609,13 @@ public class FXApp extends Application {
                 centerY - roadSize / 2,
                 roadSize,
                 roadSize);
-        road.setArcWidth(6);
-        road.setArcHeight(6);
-        road.setFill(new LinearGradient(0, 0, 0, 1, true, CycleMethod.NO_CYCLE,
-                new Stop(0, Color.web("#374151")),
-                new Stop(1, Color.web("#111827"))));
-        road.setStroke(Color.web("#fbbf24"));
-        road.setStrokeWidth(1.0);
+        road.setArcWidth(4);
+        road.setArcHeight(4);
+        road.setFill(Color.web("#6d8095"));
+        road.setStroke(Color.web("#b8e6ff"));
+        road.setStrokeWidth(1.25);
+        road.setOpacity(0.88);
+        road.setEffect(new Glow(0.22));
         road.setUserData(ROAD_NODE);
         mapPane.getChildren().add(road);
     }
@@ -1427,7 +1626,18 @@ public class FXApp extends Application {
             Object userData = node.getUserData();
             if (GRID_NODE.equals(userData)) {
                 node.toBack();
-            } else if (!ROAD_NODE.equals(userData)) {
+            }
+        }
+        for (Node node : snapshot) {
+            Object userData = node.getUserData();
+            if (!GRID_NODE.equals(userData)
+                    && !ROAD_NODE.equals(userData)
+                    && !CARGO_NODE.equals(userData)) {
+                node.toFront();
+            }
+        }
+        for (Node node : snapshot) {
+            if (CARGO_NODE.equals(node.getUserData())) {
                 node.toFront();
             }
         }
@@ -1437,9 +1647,277 @@ public class FXApp extends Application {
         return x + "," + y;
     }
 
-    /**
-     * Draws arrow heads.
-     */
+    private void handleTransitAnimationLine(String line) {
+        TransitEvent inTransit = parseTransitEvent(line, IN_TRANSIT_PATTERN, true);
+        if (inTransit != null) {
+            startTransitAnimation(inTransit);
+            return;
+        }
+
+        TransitEvent delivered = parseTransitEvent(line, DELIVERED_PATTERN, false);
+        if (delivered != null) {
+            markTransitAnimationDelivered(delivered);
+        }
+    }
+
+    private TransitEvent parseTransitEvent(String line, Pattern pattern, boolean inTransit) {
+        if (line == null) {
+            return null;
+        }
+        Matcher matcher = pattern.matcher(line.trim());
+        if (!matcher.matches()) {
+            return null;
+        }
+        String itemName = matcher.group(1).trim();
+        String sourceName = inTransit ? matcher.group(2).trim() : matcher.group(3).trim();
+        String targetName = inTransit ? matcher.group(3).trim() : matcher.group(2).trim();
+        int cycle = Integer.parseInt(matcher.group(4));
+        return new TransitEvent(itemName, sourceName, targetName, cycle);
+    }
+
+    private void startTransitAnimation(TransitEvent event) {
+        if (!visualAnimationsEnabled()) {
+            return;
+        }
+        List<double[]> waypoints = buildTransitAnimationWaypoints(event.sourceName, event.targetName);
+        if (waypoints.size() < 2 || mapPane == null) {
+            return;
+        }
+
+        Node cargoNode = createCargoNode(event.itemName);
+        cargoNode.setManaged(false);
+        cargoNode.setMouseTransparent(true);
+        cargoNode.setUserData(CARGO_NODE);
+
+        double iconHalf = 6.0;
+        cargoNode.setLayoutX(waypoints.get(0)[0] - iconHalf);
+        cargoNode.setLayoutY(waypoints.get(0)[1] - iconHalf);
+        mapPane.getChildren().add(cargoNode);
+        cargoNode.toFront();
+
+        Timeline cargoTimeline = new Timeline();
+        double totalDistance = totalWaypointDistance(waypoints);
+        double durationMs = Math.max(650, Math.min(2600, totalDistance * 4.5));
+
+        cargoTimeline.getKeyFrames().add(new KeyFrame(
+                Duration.ZERO,
+                new KeyValue(cargoNode.layoutXProperty(), waypoints.get(0)[0] - iconHalf, Interpolator.LINEAR),
+                new KeyValue(cargoNode.layoutYProperty(), waypoints.get(0)[1] - iconHalf, Interpolator.LINEAR)));
+
+        double elapsedMs = 0;
+        for (int i = 1; i < waypoints.size(); i++) {
+            double[] previous = waypoints.get(i - 1);
+            double[] current = waypoints.get(i);
+            double segmentDistance = Math.hypot(current[0] - previous[0], current[1] - previous[1]);
+            double segmentMs = totalDistance <= 0
+                    ? durationMs / (waypoints.size() - 1)
+                    : durationMs * (segmentDistance / totalDistance);
+            elapsedMs += segmentMs;
+            cargoTimeline.getKeyFrames().add(new KeyFrame(
+                    Duration.millis(elapsedMs),
+                    new KeyValue(cargoNode.layoutXProperty(), current[0] - iconHalf, Interpolator.LINEAR),
+                    new KeyValue(cargoNode.layoutYProperty(), current[1] - iconHalf, Interpolator.LINEAR)));
+        }
+
+        String key = transitAnimationKey(event.itemName, event.sourceName, event.targetName);
+        TransitAnimation animation = new TransitAnimation(cargoNode, cargoTimeline);
+        cargoTimeline.setOnFinished(e -> unregisterTransitAnimation(key, animation));
+        activeTransitAnimations.computeIfAbsent(key, ignored -> new ArrayDeque<>()).addLast(animation);
+        cargoTimeline.play();
+    }
+
+    private void markTransitAnimationDelivered(TransitEvent event) {
+        Deque<TransitAnimation> queue = activeTransitAnimations.get(
+                transitAnimationKey(event.itemName, event.sourceName, event.targetName));
+        if (queue == null || queue.isEmpty()) {
+            return;
+        }
+        queue.removeFirst();
+        if (queue.isEmpty()) {
+            activeTransitAnimations.remove(transitAnimationKey(event.itemName, event.sourceName, event.targetName));
+        }
+    }
+
+    private void unregisterTransitAnimation(String key, TransitAnimation animation) {
+        if (animation.timeline != null) {
+            animation.timeline.stop();
+        }
+        if (mapPane != null) {
+            mapPane.getChildren().remove(animation.node);
+        }
+        Deque<TransitAnimation> queue = activeTransitAnimations.get(key);
+        if (queue == null) {
+            return;
+        }
+        queue.remove(animation);
+        if (queue.isEmpty()) {
+            activeTransitAnimations.remove(key);
+        }
+    }
+
+    private String transitAnimationKey(String itemName, String sourceName, String targetName) {
+        return itemName + "|" + sourceName + "|" + targetName;
+    }
+
+    private double totalWaypointDistance(List<double[]> waypoints) {
+        double total = 0;
+        for (int i = 1; i < waypoints.size(); i++) {
+            double[] previous = waypoints.get(i - 1);
+            double[] current = waypoints.get(i);
+            total += Math.hypot(current[0] - previous[0], current[1] - previous[1]);
+        }
+        return total;
+    }
+
+    private List<double[]> buildTransitAnimationWaypoints(String sourceName, String targetName) {
+        Rectangle sourceRect = buildingNodes.get(sourceName);
+        Rectangle targetRect = buildingNodes.get(targetName);
+        if (sourceRect == null || targetRect == null || controller == null) {
+            return Collections.emptyList();
+        }
+
+        List<double[]> directPoints = new ArrayList<>();
+        directPoints.add(connectionEndpoint(sourceRect, targetRect));
+        directPoints.add(connectionEndpoint(targetRect, sourceRect));
+
+        if (controller.getTransitLatencyBetween(sourceName, targetName) <= 0) {
+            return directPoints;
+        }
+
+        Building source = findBuildingByName(sourceName);
+        Building target = findBuildingByName(targetName);
+        if (source == null || target == null) {
+            return directPoints;
+        }
+
+        Map<String, Road> roadsByPosition = new HashMap<>();
+        for (Road road : controller.getRoads()) {
+            roadsByPosition.put(roadKey(road.getX(), road.getY()), road);
+        }
+
+        List<int[]> roadPath = findTransitRoadPath(source, target, roadsByPosition);
+        if (roadPath.isEmpty()) {
+            return directPoints;
+        }
+
+        List<double[]> points = new ArrayList<>();
+        int[] firstRoad = roadPath.get(0);
+        double firstRoadCenterX = toCellCenterX(firstRoad[0]);
+        double firstRoadCenterY = toCellCenterY(firstRoad[1]);
+        points.add(connectorPointToward(sourceRect, firstRoadCenterX, firstRoadCenterY));
+
+        for (int[] cell : roadPath) {
+            points.add(new double[] { toCellCenterX(cell[0]), toCellCenterY(cell[1]) });
+        }
+
+        int[] lastRoad = roadPath.get(roadPath.size() - 1);
+        double lastRoadCenterX = toCellCenterX(lastRoad[0]);
+        double lastRoadCenterY = toCellCenterY(lastRoad[1]);
+        points.add(connectorPointToward(targetRect, lastRoadCenterX, lastRoadCenterY));
+        return points;
+    }
+
+    private Building findBuildingByName(String buildingName) {
+        if (controller == null || buildingName == null) {
+            return null;
+        }
+        for (Building building : controller.getBuildings()) {
+            if (buildingName.equals(building.getName())) {
+                return building;
+            }
+        }
+        return null;
+    }
+
+    private List<int[]> findTransitRoadPath(Building source,
+            Building target,
+            Map<String, Road> roadsByPosition) {
+        String targetKey = roadKey(target.getX(), target.getY());
+        Deque<String> queue = new ArrayDeque<>();
+        Map<String, String> previous = new HashMap<>();
+        int[][] directions = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
+
+        for (int[] direction : directions) {
+            int roadX = source.getX() + direction[0];
+            int roadY = source.getY() + direction[1];
+            String key = roadKey(roadX, roadY);
+            if (roadsByPosition.containsKey(key) && !previous.containsKey(key)) {
+                queue.addLast(key);
+                previous.put(key, null);
+            }
+        }
+
+        while (!queue.isEmpty()) {
+            String currentKey = queue.removeFirst();
+            Road road = roadsByPosition.get(currentKey);
+            if (road == null) {
+                continue;
+            }
+            for (String exit : road.getExits()) {
+                if (targetKey.equals(exit)) {
+                    return reconstructTransitRoadPath(currentKey, previous);
+                }
+                if (roadsByPosition.containsKey(exit) && !previous.containsKey(exit)) {
+                    previous.put(exit, currentKey);
+                    queue.addLast(exit);
+                }
+            }
+        }
+        return Collections.emptyList();
+    }
+
+    private List<int[]> reconstructTransitRoadPath(String endKey, Map<String, String> previous) {
+        LinkedList<int[]> path = new LinkedList<>();
+        String current = endKey;
+        while (current != null) {
+            String[] parts = current.split(",");
+            path.addFirst(new int[] { Integer.parseInt(parts[0]), Integer.parseInt(parts[1]) });
+            current = previous.get(current);
+        }
+        return path;
+    }
+
+    private Node createCargoNode(String itemName) {
+        Color accent = cargoAccentColor(itemName);
+
+        Rectangle box = new Rectangle(0, 0, 12, 12);
+        box.setArcWidth(4);
+        box.setArcHeight(4);
+        box.setFill(Color.web("#fff7e6"));
+        box.setStroke(Color.web("#334155"));
+        box.setStrokeWidth(1.1);
+
+        Rectangle bandH = new Rectangle(0, 4.6, 12, 2.8);
+        bandH.setArcWidth(2);
+        bandH.setArcHeight(2);
+        bandH.setFill(accent);
+
+        Rectangle bandV = new Rectangle(4.6, 0, 2.8, 12);
+        bandV.setArcWidth(2);
+        bandV.setArcHeight(2);
+        bandV.setFill(accent);
+
+        Circle knot = new Circle(6, 6, 1.4, Color.web("#f8fafc"));
+        knot.setOpacity(0.9);
+
+        Group cargo = new Group(box, bandH, bandV, knot);
+        cargo.setEffect(new DropShadow(3, 0, 1, Color.rgb(15, 23, 42, 0.22)));
+        cargo.setOpacity(0.96);
+        return cargo;
+    }
+
+    private Color cargoAccentColor(String itemName) {
+        Color[] palette = new Color[] {
+                Color.web("#5fa8ff"),
+                Color.web("#34b3a0"),
+                Color.web("#f59e0b"),
+                Color.web("#a78bfa"),
+                Color.web("#f97373")
+        };
+        int index = Math.floorMod(itemName == null ? 0 : itemName.hashCode(), palette.length);
+        return palette[index];
+    }
+
     private void drawArrow(double x1, double y1, double x2, double y2) {
         double angle = Math.atan2(y2 - y1, x2 - x1);
         double size = 8;
@@ -1451,12 +1929,13 @@ public class FXApp extends Application {
                 tipX - size * Math.cos(angle - Math.PI / 6),
                 tipY - size * Math.sin(angle - Math.PI / 6),
                 tipX - size * Math.cos(angle + Math.PI / 6),
-                tipY - size * Math.sin(angle + Math.PI / 6)
-        );
+                tipY - size * Math.sin(angle + Math.PI / 6));
 
-        arrow.setFill(Color.web("#fde68a"));
-        arrow.setStroke(Color.web("#92400e"));
+        arrow.setFill(Color.web("#b8e6ff"));
+        arrow.setStroke(Color.web("#7dc7f7"));
         arrow.setStrokeWidth(0.8);
+        arrow.setOpacity(0.9);
+        arrow.setEffect(new Glow(0.22));
         arrow.setUserData(ROAD_NODE);
         mapPane.getChildren().add(arrow);
     }
@@ -1509,10 +1988,53 @@ public class FXApp extends Application {
     }
 
     private void processLogLine(String line) {
+        appendStyledLogLine(line);
+        handleTransitAnimationLine(line);
         String summary = summarizeTransportEvent(line);
         if (summary != null) {
             setTransportStatus(summary);
         }
+    }
+
+    private void appendStyledLogLine(String line) {
+        if (logMessagesBox == null || line == null) {
+            return;
+        }
+        String trimmed = line.trim();
+        if (trimmed.isEmpty()) {
+            return;
+        }
+
+        Label entry = new Label(trimmed);
+        entry.setWrapText(true);
+        entry.setMaxWidth(Double.MAX_VALUE);
+        entry.getStyleClass().add("log-line");
+        entry.getStyleClass().add(classifyLogLineStyle(trimmed));
+        logMessagesBox.getChildren().add(entry);
+
+        while (logMessagesBox.getChildren().size() > 160) {
+            logMessagesBox.getChildren().remove(0);
+        }
+
+        if (logMessagesScroll != null) {
+            logMessagesScroll.layout();
+            logMessagesScroll.setVvalue(1.0);
+        }
+    }
+
+    private String classifyLogLineStyle(String line) {
+        String lower = line.toLowerCase(Locale.ROOT);
+        if (lower.startsWith("error:") || lower.startsWith("invalid")) {
+            return "log-line-error";
+        }
+        if (lower.startsWith("warning:")) {
+            return "log-line-warning";
+        }
+        if (lower.startsWith("cycle") || lower.startsWith("[")
+                || lower.startsWith("simulation completed")) {
+            return "log-line-info";
+        }
+        return "log-line-default";
     }
 
     private String summarizeTransportEvent(String line) {
@@ -1563,7 +2085,8 @@ public class FXApp extends Application {
     }
 
     public static void main(String[] args) {
-        if (System.getProperty("test.env") != null) return;
+        if (System.getProperty("test.env") != null)
+            return;
         launch(args);
     }
 }
