@@ -138,15 +138,57 @@ class AppTest {
         }
     }
 
-  @Test
-void test_main_nwMissingArg() {
-    IllegalArgumentException exception = assertThrows(
-        IllegalArgumentException.class,
-        () -> App.main(new String[]{"-nw"})
-    );
+    @Test
+    void testRunAppSwallowsSimulationFinishedException() {
+        Simulation sim = new Simulation() {
+            @Override
+            public void request(String item, String buildingName) {
+            }
 
-    assertEquals("Expected one argument: input JSON file path", exception.getMessage());
-}
+            @Override
+            public void step(int n) {
+            }
+
+            @Override
+            public void finish() {
+                throw new RuntimeException("Simulation finished");
+            }
+
+            @Override
+            public int getCurrentCycle() {
+                return 0;
+            }
+
+            @Override
+            public void connect(String src, String dst) {
+            }
+
+            @Override
+            public void disconnect(String src, String dst) {
+            }
+
+            @Override
+            public void removeBuilding(String name) {
+            }
+        };
+
+        java.io.InputStream originalIn = System.in;
+        System.setIn(new ByteArrayInputStream("finish\n".getBytes()));
+        try {
+            assertDoesNotThrow(() -> App.runApp(sim));
+        } finally {
+            System.setIn(originalIn);
+        }
+    }
+
+    @Test
+    void test_main_nwMissingArg() {
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class,
+                () -> App.main(new String[] { "-nw" }));
+
+        assertEquals("Expected one argument: input JSON file path", exception.getMessage());
+    }
 
   
 }
