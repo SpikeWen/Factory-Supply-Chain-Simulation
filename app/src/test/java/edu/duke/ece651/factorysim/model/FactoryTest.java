@@ -431,17 +431,15 @@ class FactoryTest {
 
     orphanFactory.processRequest("solidIron", null, counter, 0, 0, out);
 
-    // The order was queued on the factory, but no sub-request was
-    // placed because no source can produce iron.
-    assertEquals(1, orphanFactory.getQueueSize());
+    // Non-viable requests are now rejected before the order is queued.
+    assertEquals(0, orphanFactory.getQueueSize());
     assertEquals(woodQueueBefore, woodMine.getQueueSize());
   }
 
   @Test
   void testProcessRequestWithVerbosity2AndNoSourceLogsNoSelection() {
-    // Same no-source scenario, but verbose so we also exercise the
-    // verbosity-2 branch that prints the scored source list before the
-    // null-source early return.
+    // Same no-source scenario, but non-viable requests are rejected
+    // before source-selection logging occurs.
     Recipe solidIronRecipe = new Recipe("solidIron", Map.of("iron", 1), 4);
     Map<String, Recipe> localRegistry = new HashMap<>(registry);
     localRegistry.put("solidIron", solidIronRecipe);
@@ -457,9 +455,8 @@ class FactoryTest {
     orphanFactory.processRequest("solidIron", null, counter, 0, 2, ps);
 
     String text = buf.toString();
-    assertTrue(text.contains("[Orphan:solidIron:0] For ingredient iron"));
-    // The verbose "Selecting <source>" line must NOT be emitted when
-    // no source was picked.
+    assertEquals(0, orphanFactory.getQueueSize());
+    assertFalse(text.contains("[Orphan:solidIron:0] For ingredient iron"));
     assertFalse(text.contains("Selecting "));
   }
 }

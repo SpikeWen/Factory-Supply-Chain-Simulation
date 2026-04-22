@@ -48,6 +48,16 @@ public class Factory extends Building {
         return type;
     }
 
+    @Override
+    protected boolean canAcceptAnyRequest() {
+        for (String recipeName : type.getRecipeNames()) {
+            if (canAcceptRequest(recipeName)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /**
      * {@inheritDoc}
      *
@@ -89,7 +99,7 @@ public class Factory extends Building {
             throw new IllegalArgumentException(
                     "Factory '" + name + "' cannot produce '" + itemName + "'");
         }
-        if (isPendingRemoval()) {
+        if (!canAcceptRequest(itemName)) {
             return;
         }
 

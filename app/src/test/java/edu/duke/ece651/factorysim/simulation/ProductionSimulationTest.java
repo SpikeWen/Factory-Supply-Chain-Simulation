@@ -447,6 +447,34 @@ class ProductionSimulationTest {
     }
 
     @Test
+    void testRequestRejectedForBuiltFactoryWithoutSources() {
+        Map<String, Integer> gearIngr = new HashMap<>();
+        gearIngr.put("iron", 1);
+        Recipe gearRecipe = new Recipe("gear", gearIngr, 2);
+        registry.put("gear", gearRecipe);
+
+        BuildableBuildingType factoryType = new BuildableBuildingType(
+                "GearFactoryType", "factory", List.of("gear"),
+                null, null, null, null, List.of(new CostItem("iron", 1)));
+        ProductionSimulation buildSim = new ProductionSimulation(
+                List.of(ironMine), registry, List.of(factoryType), List.of(), out);
+
+        buildSim.buildBuilding("G2", "GearFactoryType", 5, 5);
+        buildSim.step(2);
+        outBuf.reset();
+
+        buildSim.request("gear", "G2");
+
+        assertTrue(outBuf.toString().contains("cannot currently accept requests"));
+        assertTrue(buildSim.getBuildings().stream()
+                .filter(b -> b.getName().equals("G2"))
+                .findFirst()
+                .orElseThrow()
+                .getOrderQueue()
+                .isEmpty());
+    }
+
+    @Test
     void testBuildStorageBuildingImmediateAddsStorage() {
         BuildableBuildingType storageType = new BuildableBuildingType(
                 "HandleStorageType", "storage", List.of(),
@@ -622,6 +650,26 @@ class ProductionSimulationTest {
         outBuf.reset();
         ironMine.processRequest("iron", null, new int[] { 99 }, 0, 0, out);
         assertEquals(1, ironMine.getQueueSize());
+    }
+
+    @Test
+    void testPendingRemovalSourceIsSkippedDuringSelection() {
+        Mine secondMine = new Mine("M2", ironRecipe);
+        FactoryType ht = new FactoryType("HType", List.of("handle"));
+        Factory factory = new Factory("Ha2", ht, List.of(ironMine, secondMine), registry);
+        ProductionSimulation sim2 = new ProductionSimulation(
+                List.of(ironMine, secondMine, factory), registry, out);
+
+        sim2.request("iron", "M");
+        sim2.removeBuilding("M");
+        sim2.setVerbosity(2);
+        outBuf.reset();
+
+        sim2.request("handle", "Ha2");
+
+        String output = outBuf.toString();
+        assertTrue(output.contains("Selecting M2"));
+        assertFalse(output.contains("Selecting M\n"));
     }
 
     @Test

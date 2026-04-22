@@ -81,9 +81,9 @@ class StorageTest {
 
         noSourceStorage.processRequest("bolt", requester, counter, 0, 0, out);
 
-        assertEquals(1, counter[0]);
-        assertEquals(1, noSourceStorage.getOrderQueue().size());
-        assertEquals(1, noSourceStorage.getWaitingRequestCount());
+        assertEquals(0, counter[0]);
+        assertEquals(0, noSourceStorage.getOrderQueue().size());
+        assertEquals(0, noSourceStorage.getWaitingRequestCount());
         assertEquals(0, noSourceStorage.getOutstandingSourceRequests());
     }
 

@@ -102,6 +102,40 @@ public class Storage extends Building {
         return orderQueue.size() - scheduledOrders.size();
     }
 
+    @Override
+    protected boolean canAcceptAnyRequest() {
+        return canAcceptRequest(storedItem);
+    }
+
+    @Override
+    protected boolean canAcceptRequest(String itemName, Set<String> visiting) {
+        if (!storedItem.equals(itemName) || isUnderConstruction()) {
+            return false;
+        }
+        if (stockCount > 0 || !arrivalsByCycle.isEmpty() || outstandingSourceRequests > 0) {
+            return true;
+        }
+        if (isPendingRemoval()) {
+            return false;
+        }
+
+        String visitKey = name + "|" + itemName;
+        if (!visiting.add(visitKey)) {
+            return false;
+        }
+
+        try {
+            for (Building source : sources) {
+                if (source.canAcceptRequest(itemName, visiting)) {
+                    return true;
+                }
+            }
+            return false;
+        } finally {
+            visiting.remove(visitKey);
+        }
+    }
+
     /**
      * {@inheritDoc}
      */
@@ -177,7 +211,7 @@ public class Storage extends Building {
             throw new IllegalArgumentException(
                     "Storage '" + name + "' cannot provide '" + itemName + "'");
         }
-        if (isPendingRemoval() && stockCount == 0 && arrivalsByCycle.isEmpty()) {
+        if (!canAcceptRequest(itemName)) {
             return;
         }
 
@@ -194,6 +228,10 @@ public class Storage extends Building {
         if (stockCount > 0) {
             stockCount--;
             scheduleDelivery(order, cycleNum + 1);
+            return;
+        }
+
+        if (isPendingRemoval()) {
             return;
         }
 
