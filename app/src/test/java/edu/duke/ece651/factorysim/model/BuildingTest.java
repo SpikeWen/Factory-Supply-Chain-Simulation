@@ -508,8 +508,8 @@ public class BuildingTest {
     int[] c = {0};
     factory.processRequest("tool", null, c, 0, 0, ps);
 
-    // Order was enqueued, but no ingredient sub-request could be placed.
-    assertEquals(1, factory.getQueueSize());
+    // Non-viable requests are now rejected before the order is enqueued.
+    assertEquals(0, factory.getQueueSize());
     assertEquals(0, woodMine.getQueueSize());
   }
 
