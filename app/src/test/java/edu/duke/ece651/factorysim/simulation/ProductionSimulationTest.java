@@ -355,6 +355,21 @@ class ProductionSimulationTest {
     }
 
     @Test
+    void testReverseConnectBuildsAdditionalRoadInsteadOfOverlayingOriginalPath() {
+        ironMine.setLocation(0, 0);
+        handleFactory.setLocation(0, 3);
+
+        ProductionSimulation farSim = new ProductionSimulation(
+                List.of(ironMine, handleFactory), registry, out);
+        farSim.connect("M", "Ha");
+        int roadsAfterForwardConnect = farSim.getRoads().size();
+
+        farSim.connect("Ha", "M");
+
+        assertTrue(farSim.getRoads().size() > roadsAfterForwardConnect);
+    }
+
+    @Test
     void testLastConnectMessageTracksFailureAndSuccess() {
         sim.connect("missing", "Ha");
         assertTrue(sim.getLastConnectMessage().contains("missing"));
