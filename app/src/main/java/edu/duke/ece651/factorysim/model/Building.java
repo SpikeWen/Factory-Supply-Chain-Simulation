@@ -201,6 +201,55 @@ public abstract class Building {
         return orderQueue.isEmpty();
     }
 
+    public boolean isViable() {
+        return !isUnderConstruction() && canAcceptAnyRequest();
+    }
+
+    public boolean canAcceptRequest(String itemName) {
+        return canAcceptRequest(itemName, new HashSet<>());
+    }
+
+    protected boolean canAcceptRequest(String itemName, Set<String> visiting) {
+        if (isUnderConstruction() || isPendingRemoval()) {
+            return false;
+        }
+
+        Recipe recipe = getRecipeFor(itemName);
+        if (recipe == null) {
+            return false;
+        }
+        if (recipe.getIngredients().isEmpty()) {
+            return true;
+        }
+
+        String visitKey = name + "|" + itemName;
+        if (!visiting.add(visitKey)) {
+            return false;
+        }
+
+        try {
+            for (String ingredientName : recipe.getIngredients().keySet()) {
+                boolean foundSource = false;
+                for (Building source : sources) {
+                    if (source.canAcceptRequest(ingredientName, visiting)) {
+                        foundSource = true;
+                        break;
+                    }
+                }
+                if (!foundSource) {
+                    return false;
+                }
+            }
+            return true;
+        } finally {
+            visiting.remove(visitKey);
+        }
+    }
+
+    protected boolean canAcceptAnyRequest() {
+        return false;
+    }
+
     public abstract boolean canProduce(String itemName);
 
     public abstract Recipe getRecipeFor(String itemName);
@@ -362,7 +411,7 @@ public abstract class Building {
         int bestScore = Integer.MAX_VALUE;
 
         for (Building source : sources) {
-            if (!source.canProduce(ingredient)) {
+            if (!source.canAcceptRequest(ingredient)) {
                 continue;
             }
             int score = computeSourceScore(ingredient, source);
@@ -446,7 +495,7 @@ public abstract class Building {
         EstimateResult bestResult = EstimateResult.unreachable(state);
 
         for (Building source : sources) {
-            if (!source.canProduce(ingredient)) {
+            if (!source.canAcceptRequest(ingredient, visiting)) {
                 continue;
             }
 

@@ -34,6 +34,11 @@ public class Mine extends Building {
         return recipe;
     }
 
+    @Override
+    protected boolean canAcceptAnyRequest() {
+        return !isUnderConstruction() && !isPendingRemoval();
+    }
+
     /**
      * {@inheritDoc}
      *
@@ -68,7 +73,7 @@ public class Mine extends Building {
             throw new IllegalArgumentException(
                     "Mine '" + name + "' cannot produce '" + itemName + "'");
         }
-        if (isPendingRemoval()) {
+        if (!canAcceptRequest(itemName)) {
             return;
         }
 

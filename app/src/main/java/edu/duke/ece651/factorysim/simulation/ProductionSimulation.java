@@ -257,6 +257,11 @@ public class ProductionSimulation implements Simulation {
                     + "' cannot produce '" + item + "'.");
             return;
         }
+        if (!target.canAcceptRequest(item)) {
+            out.println("Error: building '" + buildingName
+                    + "' cannot currently accept requests for '" + item + "'.");
+            return;
+        }
 
         int userOrderNum = orderCounter[0];
         target.processRequest(item, null, orderCounter, currentCycle, verbosity, out);
@@ -548,7 +553,7 @@ public class ProductionSimulation implements Simulation {
         Building best = null;
         int bestCount = Integer.MAX_VALUE;
         for (Building building : buildings) {
-            if (building.canProduce(item) && building.getQueueSize() < bestCount) {
+            if (building.canAcceptRequest(item) && building.getQueueSize() < bestCount) {
                 best = building;
                 bestCount = building.getQueueSize();
             }

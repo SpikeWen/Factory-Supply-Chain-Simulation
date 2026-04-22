@@ -689,6 +689,7 @@ public class FXApp extends Application {
         for (Building b : buildings) {
             double x = toBuildingX(b.getX());
             double y = toBuildingY(b.getY());
+            boolean notViable = !b.isUnderConstruction() && !b.isViable();
 
             Rectangle rect = new Rectangle(x, y, BUILDING_SIZE, BUILDING_SIZE);
             Color baseColor = getColor(b);
@@ -700,6 +701,10 @@ public class FXApp extends Application {
             } else {
                 rect.setStroke(baseColor.darker());
                 rect.setStrokeWidth(1.4);
+            }
+            if (notViable) {
+                rect.setStroke(Color.web("#b45309"));
+                rect.setStrokeWidth(2.2);
             }
             rect.setArcWidth(10);
             rect.setArcHeight(10);
@@ -729,7 +734,8 @@ public class FXApp extends Application {
             coord.setMouseTransparent(true);
             coord.setUserData(BUILDING_NODE);
 
-            String state = b.isUnderConstruction() ? " (under construction)" : "";
+            String state = b.isUnderConstruction() ? " (under construction)"
+                    : (notViable ? " (not viable)" : "");
             Tooltip tooltip = new Tooltip(b.getName() + state
                     + " @ (" + b.getX() + ", " + b.getY() + ")");
             Tooltip.install(rect, tooltip);
