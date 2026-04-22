@@ -157,6 +157,7 @@ public class World {
         while (!open.isEmpty()) {
             PathNode curr = open.poll();
             String currKey = key(curr.x, curr.y);
+            Road currRoad = roads.get(currKey);
 
             if (currKey.equals(endKey)) {
                 return reconstructPath(parentMap, startKey, endKey);
@@ -175,9 +176,20 @@ public class World {
                 String nKey = key(nx, ny);
                 String cellType = grid.get(nKey);
                 boolean isDestination = nKey.equals(endKey);
+                boolean isExistingRoad = "road".equals(cellType);
 
                 // Cannot pass through other buildings.
                 if ("building".equals(cellType) && !isDestination) continue;
+
+                // Reusing an existing road tile is only allowed when following
+                // an already-established directed exit from the current road.
+                // This prevents a reverse connection from simply overlaying
+                // the opposite direction on top of an existing one-way path,
+                // while still allowing a connection to branch from an
+                // existing road into empty space.
+                if (currRoad != null && isExistingRoad && !currRoad.hasExitTo(nx, ny)) {
+                    continue;
+                }
 
                 int moveCost = (isDestination || "road".equals(cellType)) ? 1 : 2;
                 int newG = curr.gCost + moveCost;

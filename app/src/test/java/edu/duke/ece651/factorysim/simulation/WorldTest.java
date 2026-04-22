@@ -102,6 +102,17 @@ class WorldTest {
         assertTrue(roads.stream().anyMatch(r -> r.getX() == 0 && r.getY() == 2));
     }
 
+    @Test
+    void testReverseConnectionDoesNotReuseOppositeDirectionRoadTiles() {
+        world.placeBuilding(0, 0, "A");
+        world.placeBuilding(0, 3, "B");
+
+        world.addConnection(0, 0, 0, 3);
+        int reverseNewRoadTiles = world.countNewRoadTilesForConnection(0, 3, 0, 0);
+
+        assertTrue(reverseNewRoadTiles > 0);
+    }
+
     /** Builds a single-element list containing one [src, dst] String pair. */
     private List<String[]> pairList(String src, String dst) {
         List<String[]> list = new ArrayList<>();
