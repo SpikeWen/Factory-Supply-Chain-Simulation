@@ -40,7 +40,8 @@ public class SimulationAssembler {
                 recipeRegistry, factoryTypeRegistry, buildingRegistry);
         connectSources(definition.getBuildings(), buildingRegistry);
         return new ProductionSimulation(buildings, recipeRegistry,
-                definition.getBuildableBuildingTypes(), definition.getRoadCost(), out);
+                definition.getBuildableBuildingTypes(), definition.getRoadCost(),
+                definition.getConstructionRobots(), out);
     }
 
     private Map<String, Recipe> buildRecipeRegistry(List<Recipe> recipes) {

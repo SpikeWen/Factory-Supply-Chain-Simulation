@@ -172,6 +172,20 @@ public class SimulationController {
     return new ArrayList<>();
   }
 
+  public int getTotalConstructionRobots() {
+    if (simulation instanceof ProductionSimulation) {
+      return ((ProductionSimulation) simulation).getTotalConstructionRobots();
+    }
+    return 0;
+  }
+
+  public int getAvailableConstructionRobots() {
+    if (simulation instanceof ProductionSimulation) {
+      return ((ProductionSimulation) simulation).getAvailableConstructionRobots();
+    }
+    return 0;
+  }
+
   private ProductionSimulation getProductionSimulation() {
     if (simulation instanceof ProductionSimulation) {
       return (ProductionSimulation) simulation;

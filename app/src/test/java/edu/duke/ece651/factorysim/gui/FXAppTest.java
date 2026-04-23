@@ -307,6 +307,25 @@ class FXAppTest {
     }
 
     @Test
+    void testRefreshConstructionSummaryUsesRobotCounts() throws Exception {
+        FXApp app = new FXApp();
+        Label constructionLabel = new Label("Construction: robots unavailable");
+        set(app, "constructionLabel", constructionLabel);
+
+        RecordingController controller =
+                new RecordingController(List.of(new MineBuilding("A")));
+        controller.totalConstructionRobots = 3;
+        controller.availableConstructionRobots = 1;
+        set(app, "controller", controller);
+
+        Method refreshConstructionSummary = FXApp.class.getDeclaredMethod("refreshConstructionSummary");
+        refreshConstructionSummary.setAccessible(true);
+        refreshConstructionSummary.invoke(app);
+
+        assertEquals("Construction: 1/3 robot(s) available", constructionLabel.getText());
+    }
+
+    @Test
     void testCaptureLogCharHandlesCarriageReturnNewlineAndAppend() throws Exception {
         FXApp app = new FXApp();
         Label transportLabel = new Label("Transport: waiting for events");

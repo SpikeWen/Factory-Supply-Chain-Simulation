@@ -81,6 +81,14 @@ public class ProductionSimulation implements Simulation {
 
     /** Road connections waiting for their construction materials. */
     private final List<PendingRoadConnection> pendingRoadConnections = new ArrayList<>();
+    /** Buildings waiting to complete runtime construction. */
+    private final List<PendingBuildingConstruction> pendingBuildingConstructions = new ArrayList<>();
+    /** Total robots available for construction work. */
+    private final int totalConstructionRobots;
+    /** Currently available robots. */
+    private int availableConstructionRobots;
+    /** Monotonic id used to preserve FIFO ordering across construction queues. */
+    private long nextConstructionProjectId = 0;
 
     /** Most recent connect command result for UI feedback. */
     private boolean lastConnectSucceeded = true;
@@ -104,7 +112,7 @@ public class ProductionSimulation implements Simulation {
     public ProductionSimulation(List<Building> buildings,
             Map<String, Recipe> recipeRegistry,
             PrintStream out) {
-        this(buildings, recipeRegistry, List.of(), List.of(), out);
+        this(buildings, recipeRegistry, List.of(), List.of(), 1, out);
     }
 
     public ProductionSimulation(List<Building> buildings,
@@ -112,11 +120,22 @@ public class ProductionSimulation implements Simulation {
             List<BuildableBuildingType> buildableTypes,
             List<CostItem> roadCost,
             PrintStream out) {
+        this(buildings, recipeRegistry, buildableTypes, roadCost, 1, out);
+    }
+
+    public ProductionSimulation(List<Building> buildings,
+            Map<String, Recipe> recipeRegistry,
+            List<BuildableBuildingType> buildableTypes,
+            List<CostItem> roadCost,
+            int constructionRobots,
+            PrintStream out) {
         this.buildings = new ArrayList<>(buildings);
         this.recipeRegistry = recipeRegistry;
         this.out = out;
         this.buildableTypes = buildBuildableTypeRegistry(buildableTypes);
         this.roadCost = new ArrayList<>(roadCost);
+        this.totalConstructionRobots = constructionRobots;
+        this.availableConstructionRobots = constructionRobots;
 
         // Build the world grid with all building positions.
         this.world = new World();
@@ -345,15 +364,18 @@ public class ProductionSimulation implements Simulation {
                     return;
                 }
 
-                requestConstructionMaterials(target, constructionCost);
-                pendingRoadConnections.add(new PendingRoadConnection(
-                        source, target, constructionCost, newRoadTiles));
-                for (Building b : buildings) {
-                    b.tryStartWork(currentCycle, verbosity, out);
-                }
+                PendingRoadConnection pending = new PendingRoadConnection(
+                        nextConstructionProjectId++, source, target, constructionCost, newRoadTiles);
+                target.addPendingConstructionReceipts(constructionCost);
+                pendingRoadConnections.add(pending);
+                tryStartQueuedConstructionProjects();
                 lastConnectSucceeded = true;
-                lastConnectMessage = "[connect] " + src + " -> " + dst
-                        + " under construction (" + newRoadTiles + " new road tile(s))";
+                lastConnectMessage = pending.robotAssigned
+                        ? "[connect] " + src + " -> " + dst
+                                + " under construction (" + newRoadTiles + " new road tile(s))"
+                        : "[connect] " + src + " -> " + dst
+                                + " queued for construction robot (" + newRoadTiles
+                                + " new road tile(s))";
                 out.println(lastConnectMessage);
                 return;
             }
@@ -475,13 +497,16 @@ public class ProductionSimulation implements Simulation {
             return;
         }
 
-        requestConstructionMaterials(building, constructionCost);
-        for (Building b : buildings) {
-            b.tryStartWork(currentCycle, verbosity, out);
-        }
+        PendingBuildingConstruction pending = new PendingBuildingConstruction(
+                nextConstructionProjectId++, building, typeName, constructionCost);
+        pendingBuildingConstructions.add(pending);
+        tryStartQueuedConstructionProjects();
         lastBuildSucceeded = true;
-        lastBuildMessage = "[build] " + name + " under construction as "
-                + typeName + " at (" + x + "," + y + ")";
+        lastBuildMessage = pending.robotAssigned
+                ? "[build] " + name + " under construction as "
+                        + typeName + " at (" + x + "," + y + ")"
+                : "[build] " + name + " queued for construction robot as "
+                        + typeName + " at (" + x + "," + y + ")";
         out.println(lastBuildMessage);
     }
 
@@ -564,6 +589,9 @@ public class ProductionSimulation implements Simulation {
     private void doRemoveBuilding(Building building) {
         String name = building.getName();
 
+        releaseConstructionRobotIfNeededFor(building);
+        removePendingRoadConnectionsFor(name);
+
         for (Building b : buildings) {
             if (b.getSources().contains(building)) {
                 List<Building> updated = new ArrayList<>(b.getSources());
@@ -583,6 +611,7 @@ public class ProductionSimulation implements Simulation {
 
         world.removeBuildingFromGrid(name);
         buildings.remove(building);
+        tryStartQueuedConstructionProjects();
 
         out.println("[remove complete] '" + name + "' has been removed.");
     }
@@ -620,19 +649,26 @@ public class ProductionSimulation implements Simulation {
     }
 
     private void completeReadyConstructionProjects() {
-        for (Building building : buildings) {
-            if (building.isUnderConstruction() && building.hasConstructionMaterials()) {
-                building.completeConstruction();
-                out.println("[build complete] " + building.getName()
-                        + " completed at time " + currentCycle);
+        for (int i = 0; i < pendingBuildingConstructions.size();) {
+            PendingBuildingConstruction pending = pendingBuildingConstructions.get(i);
+            if (!pending.robotAssigned || !pending.building.hasConstructionMaterials()) {
+                i++;
+                continue;
             }
+
+            pending.building.completeConstruction();
+            pending.building.removePendingConstructionReceipts(pending.cost);
+            releaseConstructionRobot();
+            out.println("[build complete] " + pending.building.getName()
+                    + " completed at time " + currentCycle);
+            pendingBuildingConstructions.remove(i);
         }
     }
 
     private void completeReadyRoadConnections() {
         for (int i = 0; i < pendingRoadConnections.size();) {
             PendingRoadConnection pending = pendingRoadConnections.get(i);
-            if (!pending.target.hasItems(pending.cost)) {
+            if (!pending.robotAssigned || !pending.target.hasItems(pending.cost)) {
                 i++;
                 continue;
             }
@@ -649,6 +685,8 @@ public class ProductionSimulation implements Simulation {
                         + pending.source.getName() + "' to '"
                         + pending.target.getName() + "': " + e.getMessage());
             }
+            pending.target.removePendingConstructionReceipts(pending.cost);
+            releaseConstructionRobot();
             pendingRoadConnections.remove(i);
         }
     }
@@ -797,6 +835,7 @@ public class ProductionSimulation implements Simulation {
 
         completeReadyConstructionProjects();
         completeReadyRoadConnections();
+        tryStartQueuedConstructionProjects();
         checkPendingRemovals();
 
         // Phase 3: per-cycle maintenance hooks.
@@ -857,6 +896,116 @@ public class ProductionSimulation implements Simulation {
         return new ArrayList<>(roadCost);
     }
 
+    public int getTotalConstructionRobots() {
+        return totalConstructionRobots;
+    }
+
+    public int getAvailableConstructionRobots() {
+        return availableConstructionRobots;
+    }
+
+    private void tryStartQueuedConstructionProjects() {
+        while (availableConstructionRobots > 0) {
+            PendingBuildingConstruction nextBuild = null;
+            PendingRoadConnection nextRoad = null;
+
+            for (PendingBuildingConstruction pending : pendingBuildingConstructions) {
+                if (!pending.robotAssigned
+                        && (nextBuild == null || pending.projectId < nextBuild.projectId)) {
+                    nextBuild = pending;
+                }
+            }
+            for (PendingRoadConnection pending : pendingRoadConnections) {
+                if (!pending.robotAssigned
+                        && (nextRoad == null || pending.projectId < nextRoad.projectId)) {
+                    nextRoad = pending;
+                }
+            }
+
+            if (nextBuild == null && nextRoad == null) {
+                return;
+            }
+
+            if (nextRoad == null
+                    || (nextBuild != null && nextBuild.projectId < nextRoad.projectId)) {
+                assignRobot(nextBuild);
+            } else {
+                assignRobot(nextRoad);
+            }
+        }
+    }
+
+    private void assignRobot(PendingBuildingConstruction pending) {
+        if (pending == null || pending.robotAssigned || availableConstructionRobots <= 0) {
+            return;
+        }
+        pending.robotAssigned = true;
+        availableConstructionRobots--;
+        if (!pending.materialsRequested) {
+            requestConstructionMaterials(pending.building, pending.cost);
+            pending.materialsRequested = true;
+            for (Building b : buildings) {
+                b.tryStartWork(currentCycle, verbosity, out);
+            }
+        }
+        out.println("[construction started] " + pending.building.getName()
+                + " assigned a construction robot at time " + currentCycle);
+    }
+
+    private void assignRobot(PendingRoadConnection pending) {
+        if (pending == null || pending.robotAssigned || availableConstructionRobots <= 0) {
+            return;
+        }
+        pending.robotAssigned = true;
+        availableConstructionRobots--;
+        if (!pending.materialsRequested) {
+            requestConstructionMaterials(pending.target, pending.cost);
+            pending.materialsRequested = true;
+            for (Building b : buildings) {
+                b.tryStartWork(currentCycle, verbosity, out);
+            }
+        }
+        out.println("[construction started] " + pending.source.getName() + " -> "
+                + pending.target.getName()
+                + " assigned a construction robot at time " + currentCycle);
+    }
+
+    private void releaseConstructionRobot() {
+        if (availableConstructionRobots < totalConstructionRobots) {
+            availableConstructionRobots++;
+        }
+    }
+
+    private void releaseConstructionRobotIfNeededFor(Building building) {
+        for (int i = 0; i < pendingBuildingConstructions.size(); i++) {
+            PendingBuildingConstruction pending = pendingBuildingConstructions.get(i);
+            if (pending.building == building) {
+                pending.building.removePendingConstructionReceipts(pending.cost);
+                if (pending.robotAssigned) {
+                    releaseConstructionRobot();
+                }
+                pendingBuildingConstructions.remove(i);
+                break;
+            }
+        }
+    }
+
+    private void removePendingRoadConnectionsFor(String buildingName) {
+        for (int i = 0; i < pendingRoadConnections.size();) {
+            PendingRoadConnection pending = pendingRoadConnections.get(i);
+            if (pending.source.getName().equals(buildingName)
+                    || pending.target.getName().equals(buildingName)) {
+                pending.target.removePendingConstructionReceipts(pending.cost);
+                if (pending.robotAssigned) {
+                    releaseConstructionRobot();
+                }
+                pendingRoadConnections.remove(i);
+                continue;
+            }
+            i++;
+        }
+    }
+
     // -----------------------------------------------------------------------
     // Inner classes
     // -----------------------------------------------------------------------
@@ -887,17 +1036,42 @@ public class ProductionSimulation implements Simulation {
     }
 
     private static class PendingRoadConnection {
+        final long projectId;
         final Building source;
         final Building target;
         final Map<String, Integer> cost;
         final int newRoadTiles;
+        boolean robotAssigned;
+        boolean materialsRequested;
 
-        PendingRoadConnection(Building source, Building target,
+        PendingRoadConnection(long projectId, Building source, Building target,
                 Map<String, Integer> cost, int newRoadTiles) {
+            this.projectId = projectId;
             this.source = source;
             this.target = target;
             this.cost = new LinkedHashMap<>(cost);
             this.newRoadTiles = newRoadTiles;
+            this.robotAssigned = false;
+            this.materialsRequested = false;
+        }
+    }
+
+    private static class PendingBuildingConstruction {
+        final long projectId;
+        final Building building;
+        final String typeName;
+        final Map<String, Integer> cost;
+        boolean robotAssigned;
+        boolean materialsRequested;
+
+        PendingBuildingConstruction(long projectId, Building building,
+                String typeName, Map<String, Integer> cost) {
+            this.projectId = projectId;
+            this.building = building;
+            this.typeName = typeName;
+            this.cost = new LinkedHashMap<>(cost);
+            this.robotAssigned = false;
+            this.materialsRequested = false;
         }
     }
 }

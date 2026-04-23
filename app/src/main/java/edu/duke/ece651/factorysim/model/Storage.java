@@ -246,7 +246,7 @@ public class Storage extends Building {
      */
     @Override
     public void receiveItem(String itemName, int count, int cycleNum) {
-        if (isUnderConstruction()) {
+        if (isAwaitingConstructionItem(itemName)) {
             super.receiveItem(itemName, count);
             return;
         }

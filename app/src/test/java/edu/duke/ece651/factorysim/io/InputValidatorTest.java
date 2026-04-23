@@ -800,6 +800,21 @@ class InputValidatorTest {
         assertDoesNotThrow(() -> validator.validate(def));
     }
 
+    @Test
+    void test_validate_constructionRobotsMustBePositive() {
+        ProductionDefinition def = new ProductionDefinition(
+                List.of(new Recipe("wood", new HashMap<>(), 1)),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                0);
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> validator.validate(def));
+        assertEquals("constructionRobots must be at least 1", exception.getMessage());
+    }
+
     private ProductionDefinition makeValidDefinition() {
         Map<String, Integer> doorIngredients = new HashMap<>();
         doorIngredients.put("wood", 1);

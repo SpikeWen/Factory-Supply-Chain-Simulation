@@ -15,6 +15,7 @@ public final class ProductionDefinition {
     private final List<BuildableBuildingType> buildableBuildingTypes;
     private final List<BuildingDefinition> buildings;
     private final List<CostItem> roadCost;
+    private final int constructionRobots;
 
     /**
      * Creates a production definition.
@@ -26,7 +27,7 @@ public final class ProductionDefinition {
     public ProductionDefinition(List<Recipe> recipes,
                                 List<FactoryType> factoryTypes,
                                 List<BuildingDefinition> buildings) {
-        this(recipes, factoryTypes, List.of(), buildings, List.of());
+        this(recipes, factoryTypes, List.of(), buildings, List.of(), 1);
     }
 
     /**
@@ -43,11 +44,21 @@ public final class ProductionDefinition {
                                 List<BuildableBuildingType> buildableBuildingTypes,
                                 List<BuildingDefinition> buildings,
                                 List<CostItem> roadCost) {
+        this(recipes, factoryTypes, buildableBuildingTypes, buildings, roadCost, 1);
+    }
+
+    public ProductionDefinition(List<Recipe> recipes,
+                                List<FactoryType> factoryTypes,
+                                List<BuildableBuildingType> buildableBuildingTypes,
+                                List<BuildingDefinition> buildings,
+                                List<CostItem> roadCost,
+                                int constructionRobots) {
         this.recipes = recipes;
         this.factoryTypes = factoryTypes;
         this.buildableBuildingTypes = buildableBuildingTypes;
         this.buildings = buildings;
         this.roadCost = roadCost;
+        this.constructionRobots = constructionRobots;
     }
 
     /**
@@ -84,6 +95,10 @@ public final class ProductionDefinition {
      */
     public List<CostItem> getRoadCost() {
         return roadCost;
+    }
+
+    public int getConstructionRobots() {
+        return constructionRobots;
     }
 
   /**
@@ -192,12 +207,14 @@ public final class ProductionDefinition {
                 && Objects.equals(factoryTypes, other.factoryTypes)
                 && Objects.equals(buildableBuildingTypes, other.buildableBuildingTypes)
                 && Objects.equals(roadCost, other.roadCost)
+                && constructionRobots == other.constructionRobots
                 && Objects.equals(buildings, other.buildings);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(recipes, factoryTypes, buildableBuildingTypes, buildings, roadCost);
+        return Objects.hash(recipes, factoryTypes, buildableBuildingTypes,
+                buildings, roadCost, constructionRobots);
     }
 
     @Override
@@ -208,6 +225,7 @@ public final class ProductionDefinition {
                 + ", buildableBuildingTypes=" + buildableBuildingTypes
                 + ", buildings=" + buildings
                 + ", roadCost=" + roadCost
+                + ", constructionRobots=" + constructionRobots
                 + '}';
     }
 }

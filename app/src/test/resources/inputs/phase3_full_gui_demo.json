@@ -1,4 +1,5 @@
 {
+  "constructionRobots": 1,
   "types": [
     {
       "name": "gearFactory",

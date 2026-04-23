@@ -28,6 +28,7 @@ public class InputValidator {
         validateUniqueFactoryTypeNames(definition.getFactoryTypes());
         validateUniqueBuildableTypeNames(definition.getBuildableBuildingTypes());
         validateUniqueBuildingNames(definition.getBuildings());
+        validateConstructionRobots(definition.getConstructionRobots());
         validateRecipeNames(definition.getRecipes());
         validateFactoryTypeNames(definition.getFactoryTypes());
         validateBuildableTypes(definition.getBuildableBuildingTypes(), definition.getRecipes());
@@ -94,6 +95,12 @@ public class InputValidator {
         for (BuildableBuildingType buildableType : buildableTypes) {
             requireNotNull(buildableType, "buildableType");
             ensureUniqueName(buildableType.getName(), seenNames, "buildable building type");
+        }
+    }
+
+    private void validateConstructionRobots(int constructionRobots) {
+        if (constructionRobots < 1) {
+            throw new IllegalArgumentException("constructionRobots must be at least 1");
         }
     }
 

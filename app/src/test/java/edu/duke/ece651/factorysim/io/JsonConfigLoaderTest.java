@@ -184,6 +184,25 @@ class JsonConfigLoaderTest {
     }
 
     @Test
+    void test_load_constructionRobots() throws IOException {
+        Path jsonFile = writeJson(
+                "{\n"
+                + "  \"constructionRobots\" : 3,\n"
+                + "  \"types\" : [],\n"
+                + "  \"buildings\" : [\n"
+                + "    {\"name\" : \"W\", \"mine\" : \"wood\", \"x\" : 0, \"y\" : 0, \"sources\" : []}\n"
+                + "  ],\n"
+                + "  \"recipes\" : [\n"
+                + "    {\"output\" : \"wood\", \"ingredients\" : {}, \"latency\" : 1}\n"
+                + "  ]\n"
+                + "}\n");
+
+        ProductionDefinition definition = new JsonConfigLoader().load(jsonFile.toString());
+
+        assertEquals(3, definition.getConstructionRobots());
+    }
+
+    @Test
     void test_load_missingTopLevelField() throws IOException {
         Path jsonFile = writeJson(
                 "{\n"
