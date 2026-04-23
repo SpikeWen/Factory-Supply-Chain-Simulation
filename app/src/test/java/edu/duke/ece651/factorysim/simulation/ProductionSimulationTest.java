@@ -426,6 +426,42 @@ class ProductionSimulationTest {
     }
 
     @Test
+    void testConstructionRobotQueuesSecondRoadConnectionUntilFirstCompletes() {
+        ironMine.setLocation(0, 0);
+        Factory target1 = new Factory("Ha2",
+                new FactoryType("HType", List.of("handle")),
+                List.of(), registry);
+        target1.setLocation(0, 3);
+        Factory target2 = new Factory("Ha3",
+                new FactoryType("HType", List.of("handle")),
+                List.of(), registry);
+        target2.setLocation(3, 0);
+        ProductionSimulation roadSim = new ProductionSimulation(
+                List.of(ironMine, target1, target2), registry, List.of(),
+                List.of(new CostItem("iron", 1)), 1, out);
+
+        roadSim.connect("M", "Ha2");
+        int queuedAfterFirstConnect = ironMine.getQueueSize();
+        roadSim.connect("M", "Ha3");
+
+        assertTrue(roadSim.wasLastConnectSuccessful());
+        assertTrue(roadSim.getLastConnectMessage().contains("queued for construction robot"));
+        assertEquals(queuedAfterFirstConnect, ironMine.getQueueSize());
+        assertEquals(0, roadSim.getAvailableConstructionRobots());
+
+        roadSim.step(3);
+
+        assertTrue(target1.getSources().contains(ironMine));
+        assertFalse(target2.getSources().contains(ironMine));
+        assertTrue(outBuf.toString().contains("[construction started] M -> Ha3 assigned a construction robot"));
+
+        roadSim.step(3);
+
+        assertTrue(target2.getSources().contains(ironMine));
+        assertEquals(1, roadSim.getAvailableConstructionRobots());
+    }
+
+    @Test
     void testBuildBuildingImmediateAddsNewBuilding() {
         BuildableBuildingType mineType = new BuildableBuildingType(
                 "IronMineType", "mine", List.of(), "iron",
@@ -459,6 +495,64 @@ class ProductionSimulationTest {
 
         assertFalse(built.isUnderConstruction());
         assertTrue(outBuf.toString().contains("[build complete] Ha2 completed"));
+    }
+
+    @Test
+    void testConstructionRobotQueuesSecondBuildingUntilFirstCompletes() {
+        BuildableBuildingType factoryType = new BuildableBuildingType(
+                "HandleFactoryType", "factory", List.of("handle"),
+                null, null, null, null, List.of(new CostItem("iron", 1)));
+        ProductionSimulation buildSim = new ProductionSimulation(
+                List.of(ironMine), registry, List.of(factoryType), List.of(), 1, out);
+
+        buildSim.buildBuilding("Ha2", "HandleFactoryType", 5, 5);
+        int queuedAfterFirstBuild = ironMine.getQueueSize();
+        buildSim.buildBuilding("Ha3", "HandleFactoryType", 6, 5);
+
+        assertTrue(buildSim.wasLastBuildSuccessful());
+        assertTrue(buildSim.getLastBuildMessage().contains("queued for construction robot"));
+        assertEquals(queuedAfterFirstBuild, ironMine.getQueueSize());
+        assertEquals(0, buildSim.getAvailableConstructionRobots());
+
+        buildSim.step(1);
+
+        Building first = buildSim.getBuildings().stream()
+                .filter(b -> b.getName().equals("Ha2"))
+                .findFirst()
+                .orElseThrow();
+        Building second = buildSim.getBuildings().stream()
+                .filter(b -> b.getName().equals("Ha3"))
+                .findFirst()
+                .orElseThrow();
+        assertFalse(first.isUnderConstruction());
+        assertTrue(second.isUnderConstruction());
+        assertTrue(outBuf.toString().contains("[construction started] Ha3 assigned a construction robot"));
+
+        buildSim.step(1);
+
+        assertFalse(second.isUnderConstruction());
+        assertEquals(1, buildSim.getAvailableConstructionRobots());
+    }
+
+    @Test
+    void testConnectRoadCostToStorageTargetAcceptsConstructionMaterials() {
+        Recipe woodRecipe = new Recipe("wood", new HashMap<>(), 1);
+        registry.put("wood", woodRecipe);
+        Mine woodMine = new Mine("W", woodRecipe);
+        woodMine.setLocation(0, 0);
+
+        Storage storageTarget = new Storage("S", "gear", 4, 1.0, List.of());
+        storageTarget.setLocation(0, 3);
+
+        ProductionSimulation roadSim = new ProductionSimulation(
+                List.of(woodMine, storageTarget), registry, List.of(),
+                List.of(new CostItem("wood", 1)), out);
+
+        assertDoesNotThrow(() -> roadSim.connect("W", "S"));
+        roadSim.step(3);
+
+        assertTrue(storageTarget.getSources().contains(woodMine));
+        assertTrue(outBuf.toString().contains("[connect complete] W -> S"));
     }
 
     @Test

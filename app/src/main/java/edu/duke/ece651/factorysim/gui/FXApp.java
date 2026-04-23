@@ -69,6 +69,7 @@ public class FXApp extends Application {
     private Label cycleLabel;
     private Label statusLabel;
     private Label transportLabel;
+    private Label constructionLabel;
     private int gridOriginX = 0;
     private int gridOriginY = 0;
 
@@ -142,6 +143,7 @@ public class FXApp extends Application {
         redrawConnections();
         refreshCycleDisplay();
         refreshTransportSummary();
+        refreshConstructionSummary();
         setStatus("Simulation loaded");
     }
 
@@ -226,6 +228,11 @@ public class FXApp extends Application {
         transportLabel.setWrapText(true);
         transportLabel.getStyleClass().add("transport-strip");
         transportLabel.setMaxWidth(Double.MAX_VALUE);
+
+        constructionLabel = new Label("Construction: robots unavailable");
+        constructionLabel.setWrapText(true);
+        constructionLabel.getStyleClass().add("status-strip");
+        constructionLabel.setMaxWidth(Double.MAX_VALUE);
 
         // ---------- Map ----------
         mapPane = new Pane();
@@ -415,7 +422,8 @@ public class FXApp extends Application {
         Label logTitle = new Label("Status & Messages");
         logTitle.getStyleClass().add("status-dock-title");
 
-        VBox statusDock = new VBox(10, logTitle, logMessagesScroll, statusLabel, transportLabel);
+        VBox statusDock = new VBox(10, logTitle, logMessagesScroll,
+                statusLabel, transportLabel, constructionLabel);
         statusDock.getStyleClass().add("status-dock");
         statusDock.setMinHeight(Region.USE_PREF_SIZE);
 
@@ -923,6 +931,7 @@ public class FXApp extends Application {
             controller.step(n);
             refreshCycleDisplay();
             refreshTransportSummary();
+            refreshConstructionSummary();
             redrawConnections();
             setStatus("Advanced simulation by " + n + " cycle(s)");
         } catch (Exception ex) {
@@ -935,6 +944,7 @@ public class FXApp extends Application {
         controller.finish();
         refreshCycleDisplay();
         refreshTransportSummary();
+        refreshConstructionSummary();
         redrawConnections();
         setStatus("Simulation finished");
     }
@@ -977,6 +987,7 @@ public class FXApp extends Application {
             }
             initDropdowns();
             redrawConnections();
+            refreshConstructionSummary();
             setStatus(controller.getLastBuildMessage());
         } catch (Exception ex) {
             setStatus("Enter valid integer coordinates for the new building");
@@ -998,6 +1009,7 @@ public class FXApp extends Application {
         }
         addConnection(src, dst);
         redrawConnections();
+        refreshConstructionSummary();
         int latency = controller.getTransitLatencyBetween(src, dst);
         setTransportStatus("Transport: " + src + " -> " + dst
                 + " requires " + latency + " cycle(s)");
@@ -1012,6 +1024,7 @@ public class FXApp extends Application {
         }
         controller.disconnect(src, dst);
         redrawConnections();
+        refreshConstructionSummary();
         setStatus("Disconnected " + src + " -> " + dst);
         setTransportStatus("Transport: " + src + " -> " + dst + " disconnected");
     }
@@ -1024,6 +1037,7 @@ public class FXApp extends Application {
         controller.removeBuilding(name);
         initDropdowns();
         redrawConnections();
+        refreshConstructionSummary();
         setStatus("Remove requested for '" + name + "'");
     }
 
@@ -1139,6 +1153,7 @@ public class FXApp extends Application {
         controller.step(1);
         refreshCycleDisplay();
         refreshTransportSummary();
+        refreshConstructionSummary();
         redrawConnections();
     }
 
@@ -1979,6 +1994,20 @@ public class FXApp extends Application {
         if (roadCount > 0) {
             transportLabel.setText("Transport: " + roadCount + " road tile(s) active");
         }
+    }
+
+    private void refreshConstructionSummary() {
+        if (constructionLabel == null || controller == null) {
+            return;
+        }
+        int available = controller.getAvailableConstructionRobots();
+        int total = controller.getTotalConstructionRobots();
+        if (total <= 0) {
+            constructionLabel.setText("Construction: robots unavailable");
+            return;
+        }
+        constructionLabel.setText("Construction: " + available + "/" + total
+                + " robot(s) available");
     }
 
     private void captureLogChar(char ch) {

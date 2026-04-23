@@ -25,6 +25,7 @@ public abstract class Building {
 
     private boolean underConstruction;
     private final Map<String, Integer> constructionCost;
+    private final Map<String, Integer> pendingConstructionReceipts;
     private boolean pendingRemoval;
     private RequestPolicy requestPolicy;
     private SourcePolicy sourcePolicy;
@@ -39,6 +40,7 @@ public abstract class Building {
         this.currentWork = null;
         this.underConstruction = false;
         this.constructionCost = new HashMap<>();
+        this.pendingConstructionReceipts = new HashMap<>();
         this.pendingRemoval = false;
         this.requestPolicy = RequestPolicy.FIFO;
         this.sourcePolicy = SourcePolicy.QLEN;
@@ -153,6 +155,28 @@ public abstract class Building {
 
     public Map<String, Integer> getConstructionCost() {
         return Collections.unmodifiableMap(constructionCost);
+    }
+
+    public void addPendingConstructionReceipts(Map<String, Integer> requiredItems) {
+        for (Map.Entry<String, Integer> entry : requiredItems.entrySet()) {
+            pendingConstructionReceipts.merge(entry.getKey(), entry.getValue(), Integer::sum);
+        }
+    }
+
+    public void removePendingConstructionReceipts(Map<String, Integer> requiredItems) {
+        for (Map.Entry<String, Integer> entry : requiredItems.entrySet()) {
+            String item = entry.getKey();
+            int remaining = pendingConstructionReceipts.getOrDefault(item, 0) - entry.getValue();
+            if (remaining <= 0) {
+                pendingConstructionReceipts.remove(item);
+            } else {
+                pendingConstructionReceipts.put(item, remaining);
+            }
+        }
+    }
+
+    public boolean isAwaitingConstructionItem(String itemName) {
+        return underConstruction || pendingConstructionReceipts.getOrDefault(itemName, 0) > 0;
     }
 
     public boolean hasConstructionMaterials() {

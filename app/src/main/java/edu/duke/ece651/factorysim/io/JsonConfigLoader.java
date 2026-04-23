@@ -81,7 +81,8 @@ public class JsonConfigLoader {
                 toFactoryTypes(rawDefinition.types),
                 toBuildableBuildingTypes(rawDefinition.types),
                 buildings,
-                roadCost);
+                roadCost,
+                rawDefinition.constructionRobots == null ? 1 : rawDefinition.constructionRobots);
     }
 
     /**
@@ -225,6 +226,7 @@ public class JsonConfigLoader {
         public List<RawFactoryType> types;
         public List<RawBuildingDefinition> buildings;
         public List<RawCostItem> roadCost;
+        public Integer constructionRobots;
     }
 
     private static class RawRecipe {

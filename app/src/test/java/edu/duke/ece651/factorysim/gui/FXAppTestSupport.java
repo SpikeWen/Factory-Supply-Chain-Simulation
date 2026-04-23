@@ -152,6 +152,8 @@ class RecordingController extends SimulationController {
     boolean lastPolicyAllTargets = false;
     boolean requestPolicyResult = true;
     boolean sourcePolicyResult = true;
+    int totalConstructionRobots = 1;
+    int availableConstructionRobots = 1;
 
     public RecordingController(List<Building> buildings) {
         this(buildings, 0);
@@ -245,6 +247,16 @@ class RecordingController extends SimulationController {
     @Override
     public String getLastConnectMessage() {
         return connectMessage;
+    }
+
+    @Override
+    public int getTotalConstructionRobots() {
+        return totalConstructionRobots;
+    }
+
+    @Override
+    public int getAvailableConstructionRobots() {
+        return availableConstructionRobots;
     }
 }
 
@@ -404,6 +416,7 @@ class HeadlessStartFXApp extends FXApp {
         setField("cycleLabel", new Label("Cycle: 0"));
         setField("statusLabel", new Label("Loading simulation..."));
         setField("transportLabel", new Label("Transport: waiting for events"));
+        setField("constructionLabel", new Label("Construction: robots unavailable"));
         setField("srcBox", new ComboBox<String>());
         setField("dstBox", new ComboBox<String>());
         setField("requestBox", new ComboBox<String>());
