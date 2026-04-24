@@ -4,12 +4,17 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.*;
 
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
 import edu.duke.ece651.factorysim.model.Building;
 import edu.duke.ece651.factorysim.model.BuildableBuildingType;
+import edu.duke.ece651.factorysim.model.Recipe;
 import edu.duke.ece651.factorysim.model.RequestPolicy;
 import edu.duke.ece651.factorysim.model.Road;
 import edu.duke.ece651.factorysim.model.SourcePolicy;
@@ -335,5 +340,45 @@ public class SimulationControllerTest {
         assertTrue(controller.setRequestPolicy("*", null, true, false, true));
 
         verify(sim).resetAllRequestPoliciesToDefault();
+    }
+
+    // ---------------------------------------------------------------------
+    // Coverage for getTotalConstructionRobots / getAvailableConstructionRobots
+    // (SimulationController lines 175-185 and ProductionSimulation lines 710-711)
+    // ---------------------------------------------------------------------
+
+    @Test
+    public void testGetConstructionRobots_withProductionSimulationMock() {
+        ProductionSimulation sim = mock(ProductionSimulation.class);
+        when(sim.getTotalConstructionRobots()).thenReturn(4);
+        when(sim.getAvailableConstructionRobots()).thenReturn(3);
+        SimulationController controller = new SimulationController(sim);
+
+        assertEquals(4, controller.getTotalConstructionRobots());
+        assertEquals(3, controller.getAvailableConstructionRobots());
+        verify(sim).getTotalConstructionRobots();
+        verify(sim).getAvailableConstructionRobots();
+    }
+
+    @Test
+    public void testGetConstructionRobots_withNonProductionSimulation() {
+        Simulation sim = mock(Simulation.class);
+        SimulationController controller = new SimulationController(sim);
+
+        assertEquals(0, controller.getTotalConstructionRobots());
+        assertEquals(0, controller.getAvailableConstructionRobots());
+    }
+
+    @Test
+    public void testGetConstructionRobots_withRealProductionSimulation() {
+        // Exercises ProductionSimulation.getTotalConstructionRobots (line 710-711)
+        // and getAvailableConstructionRobots through a real (non-mocked) instance.
+        ProductionSimulation sim = new ProductionSimulation(
+                new ArrayList<>(), new HashMap<>(),
+                new PrintStream(new ByteArrayOutputStream()));
+        SimulationController controller = new SimulationController(sim);
+
+        assertEquals(1, controller.getTotalConstructionRobots());
+        assertEquals(1, controller.getAvailableConstructionRobots());
     }
 }

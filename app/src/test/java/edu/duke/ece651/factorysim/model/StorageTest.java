@@ -461,6 +461,75 @@ class StorageTest {
         assertEquals(-2, score);
     }
 
+    // -----------------------------------------------------------------------
+    // Coverage for previously-untested branches
+    // -----------------------------------------------------------------------
+
+    /** Covers Storage line 107: canAcceptAnyRequest delegates to canAcceptRequest(storedItem). */
+    @Test
+    void testIsViableWhenSourceCanAccept() {
+        assertTrue(storage.isViable()); // canAcceptAnyRequest() → canAcceptRequest("bolt") → true
+    }
+
+    /** Covers Storage line 107 false path: storage is not viable when it cannot accept a request. */
+    @Test
+    void testIsNotViableWhenSourceIsUnavailable() {
+        boltMine.markUnderConstruction(Map.of("iron", 1));
+        assertFalse(storage.isViable());
+    }
+
+    /** Covers Storage line 129: canAcceptRequest returns true when a source can accept. */
+    @Test
+    void testCanAcceptRequestTrueWhenSourceIsAvailable() {
+        // 0 stock, no arrivals, no outstanding requests → delegated to source check (line 129)
+        assertTrue(storage.canAcceptRequest("bolt"));
+    }
+
+    /** Covers Storage lines 123-124: cycle detection halts infinite recursion. */
+    @Test
+    void testCanAcceptRequestCycleDetectionPreventsInfiniteLoop() {
+        Storage a = new Storage("CycleA", "bolt", 4, 1.0, new java.util.ArrayList<>());
+        Storage b = new Storage("CycleB", "bolt", 4, 1.0, new java.util.ArrayList<>());
+        a.sources.add(b);
+        b.sources.add(a);
+        // a→b→a: second entry for "CycleA|bolt" triggers lines 123-124 → return false
+        assertFalse(a.canAcceptRequest("bolt"));
+    }
+
+    /** Covers Storage lines 234-235: processRequest aborts early when pending removal but
+     *  outstanding source requests keep canAcceptRequest returning true. */
+    @Test
+    void testProcessRequestAbortsAtPendingRemovalCheckWhenOutstandingRequestsExist() {
+        int[] counter = { 0 };
+        // First request: no stock → requestOneFromSource called → outstandingSourceRequests=1
+        storage.processRequest("bolt", requester, counter, 0, 0, out);
+        assertEquals(1, storage.getOutstandingSourceRequests());
+
+        storage.markPendingRemoval();
+
+        // canAcceptRequest passes (outstanding > 0), enqueues, no stock → checks isPendingRemoval
+        // → returns at lines 234-235 without calling requestOneFromSource again
+        storage.processRequest("bolt", requester, counter, 0, 0, out);
+        assertEquals(1, boltMine.getQueueSize()); // mine received only 1 request
+    }
+
+    /** Covers Storage lines 394-395: requestOneFromSource returns silently when source is null. */
+    @Test
+    void testRequestOneFromSourceNoopsWhenNoViableSourceExists() {
+        // Bump outstandingSourceRequests so canAcceptRequest stays true on the second call
+        int[] counter = { 0 };
+        storage.processRequest("bolt", requester, counter, 0, 0, out);
+        assertEquals(1, boltMine.getQueueSize());
+
+        // Mark mine as under construction → selectSourceWithScores returns null selected source
+        boltMine.markUnderConstruction(Map.of("iron", 1));
+
+        // canAcceptRequest passes (outstanding=1 > 0), but selectSourceWithScores → null
+        // → return at lines 394-395 without incrementing outstandingSourceRequests further
+        storage.processRequest("bolt", requester, counter, 0, 0, out);
+        assertEquals(1, boltMine.getQueueSize()); // mine was NOT asked again
+    }
+
     @Test
     void testCanRemoveNowReflectsPendingArrivalsAndEmptyState() {
         // Freshly-built storage with nothing queued and no stock: safe to

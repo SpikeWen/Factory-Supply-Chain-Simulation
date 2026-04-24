@@ -781,6 +781,79 @@ public class BuildingTest {
     assertTrue(r.getEstimatedLatency() < outer.unreachable());
   }
 
+  // -----------------------------------------------------------------------
+  // Coverage for Building.java branches not reached by existing tests
+  // -----------------------------------------------------------------------
+
+  /** Covers Building line 173: removePendingConstructionReceipts puts back partial remainder. */
+  @Test
+  public void testRemovePendingConstructionReceiptsPartialLeaveRemainder() {
+    Recipe r = new Recipe("iron", Map.of(), 1);
+    Mine mine = new Mine("M", r);
+    mine.addPendingConstructionReceipts(Map.of("iron", 3));
+    mine.removePendingConstructionReceipts(Map.of("iron", 1)); // remaining = 2 > 0 → line 173
+    assertTrue(mine.isAwaitingConstructionItem("iron")); // 2 still pending
+  }
+
+  /** Covers Building line 170 true + 171: full removal of pending receipts. */
+  @Test
+  public void testRemovePendingConstructionReceiptsFullRemovalClears() {
+    Recipe r = new Recipe("iron", Map.of(), 1);
+    Mine mine = new Mine("M", r);
+    mine.addPendingConstructionReceipts(Map.of("iron", 2));
+    mine.removePendingConstructionReceipts(Map.of("iron", 2)); // remaining = 0 → line 170/171
+    assertFalse(mine.isAwaitingConstructionItem("iron"));
+  }
+
+  /** Covers Building lines 250-251: cycle detection in canAcceptRequest for a circular factory chain. */
+  @Test
+  public void testCanAcceptRequestCycleDetectionInFactory() {
+    // recipe "a" needs "b"; recipe "b" needs "a" — circular dependency
+    Map<String, Integer> aIngr = new HashMap<>();
+    aIngr.put("b", 1);
+    Map<String, Integer> bIngr = new HashMap<>();
+    bIngr.put("a", 1);
+    Recipe aRecipe = new Recipe("a", aIngr, 1);
+    Recipe bRecipe = new Recipe("b", bIngr, 1);
+    Map<String, Recipe> reg = new HashMap<>();
+    reg.put("a", aRecipe);
+    reg.put("b", bRecipe);
+
+    FactoryType typeA = new FactoryType("TA", List.of("a"));
+    FactoryType typeB = new FactoryType("TB", List.of("b"));
+    Factory factA = new Factory("FA", typeA, new ArrayList<>(), reg);
+    Factory factB = new Factory("FB", typeB, new ArrayList<>(), reg);
+    factA.sources.add(factB); // protected field, same package
+    factB.sources.add(factA);
+
+    // FA.canAcceptRequest("a") → needs "b" → FB.canAcceptRequest("b") →
+    //   needs "a" → FA.canAcceptRequest("a") → visitKey already in set
+    //   → returns false (lines 250-251)
+    assertFalse(factA.canAcceptRequest("a"));
+  }
+
+  /** Covers Building line 382 false branch: SJF skips orders whose latency is not the shortest. */
+  @Test
+  public void testSjfSelectsLowestLatencyWhenFastOrderComesFirst() throws Exception {
+    // fast(2) first → bestLatency=2; slow(10) → 10 < 2 is FALSE → line 382 false branch
+    Map<String, Integer> noIngr = new HashMap<>();
+    Recipe fastRecipe = new Recipe("fast", noIngr, 2);
+    Recipe slowRecipe = new Recipe("slow", noIngr, 10);
+    Map<String, Recipe> reg = new HashMap<>();
+    reg.put("fast", fastRecipe);
+    reg.put("slow", slowRecipe);
+
+    Factory factory = new Factory("F",
+        new FactoryType("T", List.of("fast", "slow")),
+        List.of(),
+        reg);
+    factory.orderQueue.add(new Order(0, "fast", null, noIngr, 2));
+    factory.orderQueue.add(new Order(1, "slow", null, noIngr, 10));
+    factory.setExplicitRequestPolicy(RequestPolicy.SJF);
+
+    assertEquals(0, invokeSelectOrderIndexToStart(factory)); // fast wins
+  }
+
   @Test
   public void testComputeSourceScoreReturnsUnreachableForNullPolicy() {
     // Covers line 388: the "none of the above" fall-through returning

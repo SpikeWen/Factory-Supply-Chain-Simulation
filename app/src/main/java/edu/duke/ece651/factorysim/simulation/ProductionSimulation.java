@@ -2,8 +2,6 @@ package edu.duke.ece651.factorysim.simulation;
 
 import java.io.PrintStream;
 import java.util.ArrayList;
-import java.util.Collections;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -12,14 +10,10 @@ import java.util.TreeMap;
 import edu.duke.ece651.factorysim.model.Building;
 import edu.duke.ece651.factorysim.model.BuildableBuildingType;
 import edu.duke.ece651.factorysim.model.CostItem;
-import edu.duke.ece651.factorysim.model.Factory;
-import edu.duke.ece651.factorysim.model.FactoryType;
-import edu.duke.ece651.factorysim.model.Mine;
 import edu.duke.ece651.factorysim.model.Order;
 import edu.duke.ece651.factorysim.model.Recipe;
 import edu.duke.ece651.factorysim.model.RequestPolicy;
 import edu.duke.ece651.factorysim.model.Road;
-import edu.duke.ece651.factorysim.model.Storage;
 import edu.duke.ece651.factorysim.model.SourcePolicy;
 
 /**
@@ -33,8 +27,8 @@ public class ProductionSimulation implements Simulation {
      */
     private final List<Building> buildings;
 
-    /** Global recipe registry (output name → Recipe). */
-    private final Map<String, Recipe> recipeRegistry;
+    /** Creates runtime building instances and owns the buildable-type registry. */
+    private final BuildingFactory buildingFactory;
 
     /**
      * Global order counter; incremented for every Order created (including
@@ -62,41 +56,28 @@ public class ProductionSimulation implements Simulation {
     /** World grid managing road tiles and building positions. */
     private final World world;
 
-    /** Runtime-buildable type definitions keyed by display/type name. */
-    private final Map<String, BuildableBuildingType> buildableTypes;
-
     /** Cost for each newly placed road tile. */
     private final List<CostItem> roadCost;
 
-    /**
-     * Transit latency lookup: producer name → requester name → road-segment count.
-     * 0 means direct adjacency (same behaviour as evolution 1).
-     */
-    private final Map<String, Map<String, Integer>> transitLatencyMap = new HashMap<>();
+    /** Manages the connection graph and transit-latency map between buildings. */
+    private final ConnectionManager connectionManager;
 
     /**
      * Items in transit: delivery cycle → list of pending deliveries due that cycle.
      */
     private final TreeMap<Integer, List<PendingDelivery>> pendingDeliveries = new TreeMap<>();
 
-    /** Road connections waiting for their construction materials. */
-    private final List<PendingRoadConnection> pendingRoadConnections = new ArrayList<>();
-    /** Buildings waiting to complete runtime construction. */
-    private final List<PendingBuildingConstruction> pendingBuildingConstructions = new ArrayList<>();
-    /** Total robots available for construction work. */
-    private final int totalConstructionRobots;
-    /** Currently available robots. */
-    private int availableConstructionRobots;
-    /** Monotonic id used to preserve FIFO ordering across construction queues. */
-    private long nextConstructionProjectId = 0;
+    /** Manages construction robot pool and pending building/road-connection projects. */
+    private final ConstructionManager constructionManager;
 
     /** Most recent connect command result for UI feedback. */
     private boolean lastConnectSucceeded = true;
     private String lastConnectMessage = "";
     private boolean lastBuildSucceeded = true;
     private String lastBuildMessage = "";
-    private RequestPolicy defaultRequestPolicy = RequestPolicy.FIFO;
-    private SourcePolicy defaultSourcePolicy = SourcePolicy.QLEN;
+
+    /** Manages default and per-building request/source policies. */
+    private final PolicyManager policyManager;
 
     // -----------------------------------------------------------------------
     // Constructor
@@ -130,35 +111,50 @@ public class ProductionSimulation implements Simulation {
             int constructionRobots,
             PrintStream out) {
         this.buildings = new ArrayList<>(buildings);
-        this.recipeRegistry = recipeRegistry;
         this.out = out;
-        this.buildableTypes = buildBuildableTypeRegistry(buildableTypes);
+        this.buildingFactory = new BuildingFactory(buildableTypes, recipeRegistry);
         this.roadCost = new ArrayList<>(roadCost);
-        this.totalConstructionRobots = constructionRobots;
-        this.availableConstructionRobots = constructionRobots;
 
         // Build the world grid with all building positions.
         this.world = new World();
         for (Building b : this.buildings) {
             world.placeBuilding(b.getX(), b.getY(), b.getName());
-            b.setRequestPolicyToDefault(defaultRequestPolicy);
-            b.setSourcePolicyToDefault(defaultSourcePolicy);
         }
+
+        this.policyManager = new PolicyManager(this.buildings);
+        this.connectionManager = new ConnectionManager(world);
+        this.constructionManager = new ConstructionManager(constructionRobots,
+                new ConstructionManager.Callbacks() {
+                    @Override
+                    public void requestMaterials(Building building, Map<String, Integer> cost) {
+                        requestConstructionMaterials(building, cost);
+                    }
+                    @Override
+                    public int activateConnection(Building source, Building target) {
+                        return connectionManager.activateConnection(source, target);
+                    }
+                    @Override
+                    public void triggerStartWork() {
+                        for (Building b : ProductionSimulation.this.buildings) {
+                            b.tryStartWork(currentCycle, verbosity, out);
+                        }
+                    }
+                });
 
         // Plan roads for all source connections defined in the input file.
         for (Building b : this.buildings) {
             for (Building source : b.getSources()) {
-                placeRoads(source.getName(), b.getName());
+                connectionManager.placeRoads(source.getName(), b.getName());
             }
         }
     }
 
     public RequestPolicy getDefaultRequestPolicy() {
-        return defaultRequestPolicy;
+        return policyManager.getDefaultRequestPolicy();
     }
 
     public SourcePolicy getDefaultSourcePolicy() {
-        return defaultSourcePolicy;
+        return policyManager.getDefaultSourcePolicy();
     }
 
     // -----------------------------------------------------------------------
@@ -181,77 +177,43 @@ public class ProductionSimulation implements Simulation {
     }
 
     public void setDefaultRequestPolicy(RequestPolicy policy) {
-        defaultRequestPolicy = policy;
-        for (Building building : buildings) {
-            building.applyDefaultRequestPolicy(policy);
-        }
+        policyManager.setDefaultRequestPolicy(policy);
     }
 
     public void setDefaultSourcePolicy(SourcePolicy policy) {
-        defaultSourcePolicy = policy;
-        for (Building building : buildings) {
-            building.applyDefaultSourcePolicy(policy);
-        }
+        policyManager.setDefaultSourcePolicy(policy);
     }
 
     public boolean setRequestPolicyForBuilding(String buildingName, RequestPolicy policy) {
-        Building building = findBuilding(buildingName);
-        if (building == null) {
-            return false;
-        }
-        building.setExplicitRequestPolicy(policy);
-        return true;
+        return policyManager.setRequestPolicyForBuilding(buildingName, policy);
     }
 
     public boolean setSourcePolicyForBuilding(String buildingName, SourcePolicy policy) {
-        Building building = findBuilding(buildingName);
-        if (building == null) {
-            return false;
-        }
-        building.setExplicitSourcePolicy(policy);
-        return true;
+        return policyManager.setSourcePolicyForBuilding(buildingName, policy);
     }
 
     public boolean resetRequestPolicyForBuilding(String buildingName) {
-        Building building = findBuilding(buildingName);
-        if (building == null) {
-            return false;
-        }
-        building.setRequestPolicyToDefault(defaultRequestPolicy);
-        return true;
+        return policyManager.resetRequestPolicyForBuilding(buildingName);
     }
 
     public boolean resetSourcePolicyForBuilding(String buildingName) {
-        Building building = findBuilding(buildingName);
-        if (building == null) {
-            return false;
-        }
-        building.setSourcePolicyToDefault(defaultSourcePolicy);
-        return true;
+        return policyManager.resetSourcePolicyForBuilding(buildingName);
     }
 
     public void setAllRequestPolicies(RequestPolicy policy) {
-        for (Building building : buildings) {
-            building.setExplicitRequestPolicy(policy);
-        }
+        policyManager.setAllRequestPolicies(policy);
     }
 
     public void setAllSourcePolicies(SourcePolicy policy) {
-        for (Building building : buildings) {
-            building.setExplicitSourcePolicy(policy);
-        }
+        policyManager.setAllSourcePolicies(policy);
     }
 
     public void resetAllRequestPoliciesToDefault() {
-        for (Building building : buildings) {
-            building.setRequestPolicyToDefault(defaultRequestPolicy);
-        }
+        policyManager.resetAllRequestPoliciesToDefault();
     }
 
     public void resetAllSourcePoliciesToDefault() {
-        for (Building building : buildings) {
-            building.setSourcePolicyToDefault(defaultSourcePolicy);
-        }
+        policyManager.resetAllSourcePoliciesToDefault();
     }
 
     /**
@@ -343,7 +305,7 @@ public class ProductionSimulation implements Simulation {
         }
 
         try {
-            if (isRoadConnectionPending(src, dst)) {
+            if (constructionManager.isRoadPending(src, dst)) {
                 lastConnectSucceeded = false;
                 lastConnectMessage = "Error: connection '" + src + "' -> '" + dst
                         + "' is already under construction.";
@@ -364,11 +326,10 @@ public class ProductionSimulation implements Simulation {
                     return;
                 }
 
-                PendingRoadConnection pending = new PendingRoadConnection(
-                        nextConstructionProjectId++, source, target, constructionCost, newRoadTiles);
                 target.addPendingConstructionReceipts(constructionCost);
-                pendingRoadConnections.add(pending);
-                tryStartQueuedConstructionProjects();
+                ConstructionManager.PendingRoadConnection pending =
+                        constructionManager.addRoadProject(source, target, constructionCost, newRoadTiles);
+                constructionManager.tryAssignRobots(currentCycle, out);
                 lastConnectSucceeded = true;
                 lastConnectMessage = pending.robotAssigned
                         ? "[connect] " + src + " -> " + dst
@@ -380,7 +341,7 @@ public class ProductionSimulation implements Simulation {
                 return;
             }
 
-            int latency = activateConnection(source, target);
+            int latency = connectionManager.activateConnection(source, target);
             lastConnectSucceeded = true;
             lastConnectMessage = "[connect] " + src + " -> " + dst
                     + " (transit latency: " + latency + " cycle(s))";
@@ -407,24 +368,18 @@ public class ProductionSimulation implements Simulation {
             return;
         }
 
-        Map<String, Integer> srcMap = transitLatencyMap.get(src);
-        if (srcMap == null || !srcMap.containsKey(dst)) {
+        if (!connectionManager.hasConnection(src, dst)) {
             out.println("Error: no connection from '" + src + "' to '" + dst + "'.");
             return;
         }
 
-        srcMap.remove(dst);
-        if (srcMap.isEmpty()) {
-            transitLatencyMap.remove(src);
-        }
+        connectionManager.removeConnection(src, dst);
 
         List<Building> newSources = new ArrayList<>(target.getSources());
         newSources.remove(source);
         target.setSources(newSources);
 
-        List<String[]> remaining = collectRemainingConnections();
-        Map<String, Integer> newLatencies = world.cleanupUnusedRoads(remaining);
-        updateLatenciesAfterCleanup(newLatencies);
+        connectionManager.cleanupRoads();
 
         out.println("[disconnect] " + src + " -> " + dst);
     }
@@ -462,7 +417,7 @@ public class ProductionSimulation implements Simulation {
             failBuild("Error: building '" + name + "' already exists.");
             return;
         }
-        BuildableBuildingType type = buildableTypes.get(typeName);
+        BuildableBuildingType type = buildingFactory.getType(typeName);
         if (type == null) {
             failBuild("Error: buildable type '" + typeName + "' not found.");
             return;
@@ -472,17 +427,16 @@ public class ProductionSimulation implements Simulation {
             return;
         }
 
-        Map<String, Integer> constructionCost = toCostMap(type.getCost());
+        Map<String, Integer> constructionCost = buildingFactory.toCostMap(type.getCost());
         if (!constructionCost.isEmpty() && !canObtainConstructionCost(constructionCost)) {
             failBuild("Error: cannot build '" + name
                     + "': construction resources are not currently obtainable.");
             return;
         }
 
-        Building building = createBuildingFromType(name, type);
+        Building building = buildingFactory.create(name, type);
         building.setLocation(x, y);
-        building.setRequestPolicyToDefault(defaultRequestPolicy);
-        building.setSourcePolicyToDefault(defaultSourcePolicy);
+        policyManager.applyDefaultPoliciesTo(building);
         if (!constructionCost.isEmpty()) {
             building.markUnderConstruction(constructionCost);
         }
@@ -497,10 +451,9 @@ public class ProductionSimulation implements Simulation {
             return;
         }
 
-        PendingBuildingConstruction pending = new PendingBuildingConstruction(
-                nextConstructionProjectId++, building, typeName, constructionCost);
-        pendingBuildingConstructions.add(pending);
-        tryStartQueuedConstructionProjects();
+        ConstructionManager.PendingBuildingConstruction pending =
+                constructionManager.addBuildingProject(building, typeName, constructionCost);
+        constructionManager.tryAssignRobots(currentCycle, out);
         lastBuildSucceeded = true;
         lastBuildMessage = pending.robotAssigned
                 ? "[build] " + name + " under construction as "
@@ -513,35 +466,6 @@ public class ProductionSimulation implements Simulation {
     // -----------------------------------------------------------------------
     // Internal helpers
     // -----------------------------------------------------------------------
-
-    private Map<String, BuildableBuildingType> buildBuildableTypeRegistry(
-            List<BuildableBuildingType> types) {
-        Map<String, BuildableBuildingType> registry = new LinkedHashMap<>();
-        for (BuildableBuildingType type : types) {
-            registry.put(type.getName(), type);
-        }
-        return registry;
-    }
-
-    private Building createBuildingFromType(String name, BuildableBuildingType type) {
-        if (type.isMine()) {
-            return new Mine(name, recipeRegistry.get(type.getMineOutput()));
-        }
-        if (type.isStorage()) {
-            return new Storage(name, type.getStores(), type.getCapacity(),
-                    type.getPriority(), new ArrayList<>());
-        }
-        FactoryType factoryType = new FactoryType(type.getName(), type.getRecipeNames());
-        return new Factory(name, factoryType, new ArrayList<>(), recipeRegistry);
-    }
-
-    private Map<String, Integer> toCostMap(List<CostItem> costs) {
-        Map<String, Integer> costMap = new LinkedHashMap<>();
-        for (CostItem cost : costs) {
-            costMap.merge(cost.getItem(), cost.getCount(), Integer::sum);
-        }
-        return costMap;
-    }
 
     private Map<String, Integer> toRoadConstructionCost(int newRoadTiles) {
         Map<String, Integer> totalCost = new LinkedHashMap<>();
@@ -589,8 +513,8 @@ public class ProductionSimulation implements Simulation {
     private void doRemoveBuilding(Building building) {
         String name = building.getName();
 
-        releaseConstructionRobotIfNeededFor(building);
-        removePendingRoadConnectionsFor(name);
+        constructionManager.cancelBuildingProject(building);
+        constructionManager.cancelRoadProjectsFor(name);
 
         for (Building b : buildings) {
             if (b.getSources().contains(building)) {
@@ -600,40 +524,14 @@ public class ProductionSimulation implements Simulation {
             }
         }
 
-        transitLatencyMap.remove(name);
-        for (Map<String, Integer> map : transitLatencyMap.values()) {
-            map.remove(name);
-        }
-
-        List<String[]> remaining = collectRemainingConnections();
-        Map<String, Integer> newLatencies = world.cleanupUnusedRoads(remaining);
-        updateLatenciesAfterCleanup(newLatencies);
+        connectionManager.removeAllConnectionsFor(name);
+        connectionManager.cleanupRoads();
 
         world.removeBuildingFromGrid(name);
         buildings.remove(building);
-        tryStartQueuedConstructionProjects();
+        constructionManager.tryAssignRobots(currentCycle, out);
 
         out.println("[remove complete] '" + name + "' has been removed.");
-    }
-
-    private List<String[]> collectRemainingConnections() {
-        List<String[]> pairs = new ArrayList<>();
-        for (Map.Entry<String, Map<String, Integer>> outer : transitLatencyMap.entrySet()) {
-            for (String dst : outer.getValue().keySet()) {
-                pairs.add(new String[] { outer.getKey(), dst });
-            }
-        }
-        return pairs;
-    }
-
-    private void updateLatenciesAfterCleanup(Map<String, Integer> newLatencies) {
-        transitLatencyMap.clear();
-        for (Map.Entry<String, Integer> entry : newLatencies.entrySet()) {
-            String[] parts = entry.getKey().split("->");
-            transitLatencyMap
-                    .computeIfAbsent(parts[0], k -> new HashMap<>())
-                    .put(parts[1], entry.getValue());
-        }
     }
 
     private void checkPendingRemovals() {
@@ -648,97 +546,10 @@ public class ProductionSimulation implements Simulation {
         }
     }
 
-    private void completeReadyConstructionProjects() {
-        for (int i = 0; i < pendingBuildingConstructions.size();) {
-            PendingBuildingConstruction pending = pendingBuildingConstructions.get(i);
-            if (!pending.robotAssigned || !pending.building.hasConstructionMaterials()) {
-                i++;
-                continue;
-            }
-
-            pending.building.completeConstruction();
-            pending.building.removePendingConstructionReceipts(pending.cost);
-            releaseConstructionRobot();
-            out.println("[build complete] " + pending.building.getName()
-                    + " completed at time " + currentCycle);
-            pendingBuildingConstructions.remove(i);
-        }
-    }
-
-    private void completeReadyRoadConnections() {
-        for (int i = 0; i < pendingRoadConnections.size();) {
-            PendingRoadConnection pending = pendingRoadConnections.get(i);
-            if (!pending.robotAssigned || !pending.target.hasItems(pending.cost)) {
-                i++;
-                continue;
-            }
-
-            pending.target.consumeItems(pending.cost);
-            try {
-                int latency = activateConnection(pending.source, pending.target);
-                out.println("[connect complete] " + pending.source.getName() + " -> "
-                        + pending.target.getName() + " (transit latency: "
-                        + latency + " cycle(s), built " + pending.newRoadTiles
-                        + " new road tile(s))");
-            } catch (IllegalStateException e) {
-                out.println("Error: cannot complete connection '"
-                        + pending.source.getName() + "' to '"
-                        + pending.target.getName() + "': " + e.getMessage());
-            }
-            pending.target.removePendingConstructionReceipts(pending.cost);
-            releaseConstructionRobot();
-            pendingRoadConnections.remove(i);
-        }
-    }
-
     private void failBuild(String message) {
         lastBuildSucceeded = false;
         lastBuildMessage = message;
         out.println(message);
-    }
-
-    /**
-     * Places roads between the buildings named {@code src} and {@code dst} and
-     * records the resulting transit latency. Safe to call multiple times for the
-     * same pair (roads are reused; latency is updated with the shortest found).
-     */
-    private void placeRoads(String src, String dst) {
-        int[] sp = world.getBuildingPosition(src);
-        int[] dp = world.getBuildingPosition(dst);
-        int latency = world.addConnection(sp[0], sp[1], dp[0], dp[1]);
-
-        transitLatencyMap
-                .computeIfAbsent(src, k -> new HashMap<>())
-                .merge(dst, latency, Math::min);
-    }
-
-    private int activateConnection(Building source, Building target) {
-        placeRoads(source.getName(), target.getName());
-        if (!target.getSources().contains(source)) {
-            target.addSource(source);
-        }
-        return getTransitLatency(source.getName(), target.getName());
-    }
-
-    private boolean isRoadConnectionPending(String src, String dst) {
-        for (PendingRoadConnection pending : pendingRoadConnections) {
-            if (pending.source.getName().equals(src)
-                    && pending.target.getName().equals(dst)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /**
-     * Returns the transit latency (in cycles) from {@code producerName} to
-     * {@code requesterName}. Returns 0 if no connection was planned (direct
-     * adjacency / evolution-1 behaviour).
-     */
-    private int getTransitLatency(String producerName, String requesterName) {
-        return transitLatencyMap
-                .getOrDefault(producerName, Collections.emptyMap())
-                .getOrDefault(requesterName, 0);
     }
 
     /**
@@ -749,7 +560,7 @@ public class ProductionSimulation implements Simulation {
      * runtime model.
      */
     public int getTransitLatencyBetween(String producerName, String requesterName) {
-        return getTransitLatency(producerName, requesterName);
+        return connectionManager.getTransitLatency(producerName, requesterName);
     }
 
     /**
@@ -799,7 +610,7 @@ public class ProductionSimulation implements Simulation {
                 pendingUserOrders.remove(order);
             } else {
                 Building requester = order.getRequester();
-                int latency = getTransitLatency(
+                int latency = connectionManager.getTransitLatency(
                         producer.getName(), requester.getName());
 
                 if (latency == 0) {
@@ -833,9 +644,9 @@ public class ProductionSimulation implements Simulation {
             }
         }
 
-        completeReadyConstructionProjects();
-        completeReadyRoadConnections();
-        tryStartQueuedConstructionProjects();
+        constructionManager.completeReadyBuildings(currentCycle, out);
+        constructionManager.completeReadyRoads(currentCycle, out);
+        constructionManager.tryAssignRobots(currentCycle, out);
         checkPendingRemovals();
 
         // Phase 3: per-cycle maintenance hooks.
@@ -889,7 +700,7 @@ public class ProductionSimulation implements Simulation {
     }
 
     public List<BuildableBuildingType> getBuildableBuildingTypes() {
-        return new ArrayList<>(buildableTypes.values());
+        return buildingFactory.getAllTypes();
     }
 
     public List<CostItem> getRoadCost() {
@@ -897,113 +708,11 @@ public class ProductionSimulation implements Simulation {
     }
 
     public int getTotalConstructionRobots() {
-        return totalConstructionRobots;
+        return constructionManager.getTotalRobots();
     }
 
     public int getAvailableConstructionRobots() {
-        return availableConstructionRobots;
-    }
-
-    private void tryStartQueuedConstructionProjects() {
-        while (availableConstructionRobots > 0) {
-            PendingBuildingConstruction nextBuild = null;
-            PendingRoadConnection nextRoad = null;
-
-            for (PendingBuildingConstruction pending : pendingBuildingConstructions) {
-                if (!pending.robotAssigned
-                        && (nextBuild == null || pending.projectId < nextBuild.projectId)) {
-                    nextBuild = pending;
-                }
-            }
-            for (PendingRoadConnection pending : pendingRoadConnections) {
-                if (!pending.robotAssigned
-                        && (nextRoad == null || pending.projectId < nextRoad.projectId)) {
-                    nextRoad = pending;
-                }
-            }
-
-            if (nextBuild == null && nextRoad == null) {
-                return;
-            }
-
-            if (nextRoad == null
-                    || (nextBuild != null && nextBuild.projectId < nextRoad.projectId)) {
-                assignRobot(nextBuild);
-            } else {
-                assignRobot(nextRoad);
-            }
-        }
-    }
-
-    private void assignRobot(PendingBuildingConstruction pending) {
-        if (pending == null || pending.robotAssigned || availableConstructionRobots <= 0) {
-            return;
-        }
-        pending.robotAssigned = true;
-        availableConstructionRobots--;
-        if (!pending.materialsRequested) {
-            requestConstructionMaterials(pending.building, pending.cost);
-            pending.materialsRequested = true;
-            for (Building b : buildings) {
-                b.tryStartWork(currentCycle, verbosity, out);
-            }
-        }
-        out.println("[construction started] " + pending.building.getName()
-                + " assigned a construction robot at time " + currentCycle);
-    }
-
-    private void assignRobot(PendingRoadConnection pending) {
-        if (pending == null || pending.robotAssigned || availableConstructionRobots <= 0) {
-            return;
-        }
-        pending.robotAssigned = true;
-        availableConstructionRobots--;
-        if (!pending.materialsRequested) {
-            requestConstructionMaterials(pending.target, pending.cost);
-            pending.materialsRequested = true;
-            for (Building b : buildings) {
-                b.tryStartWork(currentCycle, verbosity, out);
-            }
-        }
-        out.println("[construction started] " + pending.source.getName() + " -> "
-                + pending.target.getName()
-                + " assigned a construction robot at time " + currentCycle);
-    }
-
-    private void releaseConstructionRobot() {
-        if (availableConstructionRobots < totalConstructionRobots) {
-            availableConstructionRobots++;
-        }
-    }
-
-    private void releaseConstructionRobotIfNeededFor(Building building) {
-        for (int i = 0; i < pendingBuildingConstructions.size(); i++) {
-            PendingBuildingConstruction pending = pendingBuildingConstructions.get(i);
-            if (pending.building == building) {
-                pending.building.removePendingConstructionReceipts(pending.cost);
-                if (pending.robotAssigned) {
-                    releaseConstructionRobot();
-                }
-                pendingBuildingConstructions.remove(i);
-                break;
-            }
-        }
-    }
-
-    private void removePendingRoadConnectionsFor(String buildingName) {
-        for (int i = 0; i < pendingRoadConnections.size();) {
-            PendingRoadConnection pending = pendingRoadConnections.get(i);
-            if (pending.source.getName().equals(buildingName)
-                    || pending.target.getName().equals(buildingName)) {
-                pending.target.removePendingConstructionReceipts(pending.cost);
-                if (pending.robotAssigned) {
-                    releaseConstructionRobot();
-                }
-                pendingRoadConnections.remove(i);
-                continue;
-            }
-            i++;
-        }
+        return constructionManager.getAvailableRobots();
     }
 
     // -----------------------------------------------------------------------
@@ -1035,43 +744,4 @@ public class ProductionSimulation implements Simulation {
         }
     }
 
-    private static class PendingRoadConnection {
-        final long projectId;
-        final Building source;
-        final Building target;
-        final Map<String, Integer> cost;
-        final int newRoadTiles;
-        boolean robotAssigned;
-        boolean materialsRequested;
-
-        PendingRoadConnection(long projectId, Building source, Building target,
-                Map<String, Integer> cost, int newRoadTiles) {
-            this.projectId = projectId;
-            this.source = source;
-            this.target = target;
-            this.cost = new LinkedHashMap<>(cost);
-            this.newRoadTiles = newRoadTiles;
-            this.robotAssigned = false;
-            this.materialsRequested = false;
-        }
-    }
-
-    private static class PendingBuildingConstruction {
-        final long projectId;
-        final Building building;
-        final String typeName;
-        final Map<String, Integer> cost;
-        boolean robotAssigned;
-        boolean materialsRequested;
-
-        PendingBuildingConstruction(long projectId, Building building,
-                String typeName, Map<String, Integer> cost) {
-            this.projectId = projectId;
-            this.building = building;
-            this.typeName = typeName;
-            this.cost = new LinkedHashMap<>(cost);
-            this.robotAssigned = false;
-            this.materialsRequested = false;
-        }
-    }
 }

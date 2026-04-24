@@ -1745,4 +1745,497 @@ class FXAppTest {
 
         assertEquals("A", policyTargetBox.getValue());
     }
+
+    @Test
+    void testRefreshPolicyValueChoicesReturnsWhenPolicyValueBoxIsNull() throws Exception {
+        FXApp app = new FXApp();
+        set(app, "policyValueBox", null);
+        Method refresh = FXApp.class.getDeclaredMethod("refreshPolicyValueChoices", String.class);
+        refresh.setAccessible(true);
+        assertDoesNotThrow(() -> refresh.invoke(app, "request"));
+    }
+
+    @Test
+    void testHandleApplyPolicyActionUnknownAndIllegalPolicyValue() throws Exception {
+        FXApp app = new FXApp();
+        RecordingController controller = new RecordingController(List.of(new MineBuilding("A")));
+        set(app, "controller", controller);
+        set(app, "statusLabel", new Label());
+        Method apply = FXApp.class.getDeclaredMethod(
+                "handleApplyPolicyAction", String.class, String.class, String.class);
+        apply.setAccessible(true);
+
+        apply.invoke(app, "unknown", "foo", "A");
+        assertEquals("Unknown policy type", ((Label) get(app, "statusLabel")).getText());
+
+        apply.invoke(app, "request", "not-a-policy", "A");
+        assertNotNull(((Label) get(app, "statusLabel")).getText());
+    }
+
+    @Test
+    void testHandleRealtimeToggleActionStartsRealtimeWithValidRate() throws Exception {
+        FXApp app = new FXApp();
+        RecordingController controller =
+                new RecordingController(List.of(new MineBuilding("A"), new FactoryBuilding("B")));
+        set(app, "controller", controller);
+        set(app, "statusLabel", new Label());
+        set(app, "transportLabel", new Label("Transport: waiting for events"));
+        set(app, "constructionLabel", new Label("Construction: robots unavailable"));
+        set(app, "cycleLabel", new Label("Cycle: 0"));
+        Pane mapPane = new Pane();
+        set(app, "mapPane", mapPane);
+        set(app, "mapScrollPane", new ScrollPane(mapPane));
+        set(app, "buildingNodes", new HashMap<>());
+        set(app, "connections", new ArrayList<String[]>());
+        set(app, "realtimeRateBox", new ComboBox<String>());
+        set(app, "realtimeToggleBtn", new Button());
+        set(app, "realtimeRunning", Boolean.FALSE);
+
+        Method toggle = FXApp.class.getDeclaredMethod("handleRealtimeToggleAction", String.class);
+        toggle.setAccessible(true);
+        toggle.invoke(app, "5");
+
+        assertTrue((Boolean) get(app, "realtimeRunning"));
+        assertEquals(5, (int) get(app, "realtimeStepsPerSecond"));
+        assertEquals("Pause Real-Time", ((Button) get(app, "realtimeToggleBtn")).getText());
+        assertEquals("Real-time started at 5 step(s)/sec", ((Label) get(app, "statusLabel")).getText());
+
+        Method stop = FXApp.class.getDeclaredMethod("stopRealtimeSimulation", boolean.class);
+        stop.setAccessible(true);
+        stop.invoke(app, false);
+    }
+
+    @Test
+    void testAdvanceRealtimeStepReturnsImmediatelyWhenControllerNull() throws Exception {
+        FXApp app = new FXApp();
+        set(app, "controller", null);
+        Method advance = FXApp.class.getDeclaredMethod("advanceRealtimeStep");
+        advance.setAccessible(true);
+        assertDoesNotThrow(() -> advance.invoke(app));
+    }
+
+    @Test
+    void testDrawAdjacentSourceConnectionsSkipsWhenBuildingNodeMissing() throws Exception {
+        FXApp app = new FXApp();
+        Pane mapPane = new Pane();
+        set(app, "mapPane", mapPane);
+        set(app, "buildingNodes", new HashMap<>());
+        MineBuilding source = new MineBuilding("A");
+        FactoryBuilding target = new FactoryBuilding("B");
+        target.addSource(source);
+        set(app, "controller", new RecordingController(List.of(source, target), 0));
+
+        @SuppressWarnings("unchecked")
+        Map<String, Rectangle> nodes = (Map<String, Rectangle>) get(app, "buildingNodes");
+        nodes.put("A", new Rectangle(37, 37, 26, 26));
+        // "B" intentionally missing to hit srcRect/dstRect null branch
+
+        Method drawAdjacent = FXApp.class.getDeclaredMethod("drawAdjacentSourceConnections");
+        drawAdjacent.setAccessible(true);
+        drawAdjacent.invoke(app);
+        assertTrue(mapPane.getChildren().isEmpty());
+    }
+
+    @Test
+    void testParseTransitEventCoversNullAndMatchedPatterns() throws Exception {
+        FXApp app = new FXApp();
+        Method parse = FXApp.class.getDeclaredMethod(
+                "parseTransitEvent", String.class, java.util.regex.Pattern.class, boolean.class);
+        parse.setAccessible(true);
+
+        Field inTransitPatternField = FXApp.class.getDeclaredField("IN_TRANSIT_PATTERN");
+        inTransitPatternField.setAccessible(true);
+        java.util.regex.Pattern inTransitPattern =
+                (java.util.regex.Pattern) inTransitPatternField.get(null);
+
+        Field deliveredPatternField = FXApp.class.getDeclaredField("DELIVERED_PATTERN");
+        deliveredPatternField.setAccessible(true);
+        java.util.regex.Pattern deliveredPattern =
+                (java.util.regex.Pattern) deliveredPatternField.get(null);
+
+        assertNull(parse.invoke(app, null, inTransitPattern, true));
+        assertNull(parse.invoke(app, "not a transit line", inTransitPattern, true));
+
+        Object inTransitEvent = parse.invoke(
+                app,
+                "[in transit]: iron from A to B, arrives at cycle 5",
+                inTransitPattern,
+                true);
+        assertNotNull(inTransitEvent);
+        Field itemName = inTransitEvent.getClass().getDeclaredField("itemName");
+        Field sourceName = inTransitEvent.getClass().getDeclaredField("sourceName");
+        Field targetName = inTransitEvent.getClass().getDeclaredField("targetName");
+        Field cycle = inTransitEvent.getClass().getDeclaredField("cycle");
+        itemName.setAccessible(true);
+        sourceName.setAccessible(true);
+        targetName.setAccessible(true);
+        cycle.setAccessible(true);
+        assertEquals("iron", itemName.get(inTransitEvent));
+        assertEquals("A", sourceName.get(inTransitEvent));
+        assertEquals("B", targetName.get(inTransitEvent));
+        assertEquals(5, cycle.getInt(inTransitEvent));
+
+        Object deliveredEvent = parse.invoke(
+                app,
+                "[ingredient delivered]: iron to A from B on cycle 6",
+                deliveredPattern,
+                false);
+        assertNotNull(deliveredEvent);
+    }
+
+    @Test
+    void testTransitAnimationHelpersAndConstructors() throws Exception {
+        FXApp app = new FXApp();
+        Pane mapPane = new Pane();
+        set(app, "mapPane", mapPane);
+        set(app, "buildingNodes", new HashMap<>());
+        set(app, "controller", new BackendRoadController(List.of(), List.of()));
+
+        // Explicitly construct nested helper classes to cover their constructors.
+        Class<?> transitEventClass = Arrays.stream(FXApp.class.getDeclaredClasses())
+                .filter(c -> "TransitEvent".equals(c.getSimpleName()))
+                .findFirst()
+                .orElseThrow();
+        var eventCtor = transitEventClass.getDeclaredConstructor(
+                String.class, String.class, String.class, int.class);
+        eventCtor.setAccessible(true);
+        Object event = eventCtor.newInstance("iron", "A", "B", 3);
+
+        Class<?> transitAnimationClass = Arrays.stream(FXApp.class.getDeclaredClasses())
+                .filter(c -> "TransitAnimation".equals(c.getSimpleName()))
+                .findFirst()
+                .orElseThrow();
+        var animCtor = transitAnimationClass.getDeclaredConstructor(Node.class, javafx.animation.Timeline.class);
+        animCtor.setAccessible(true);
+        Object animation = animCtor.newInstance(new javafx.scene.Group(), new javafx.animation.Timeline());
+        assertNotNull(animation);
+
+        Method keyMethod = FXApp.class.getDeclaredMethod(
+                "transitAnimationKey", String.class, String.class, String.class);
+        keyMethod.setAccessible(true);
+        String key = (String) keyMethod.invoke(app, "iron", "A", "B");
+        assertEquals("iron|A|B", key);
+
+        Method totalDistance = FXApp.class.getDeclaredMethod("totalWaypointDistance", List.class);
+        totalDistance.setAccessible(true);
+        @SuppressWarnings("unchecked")
+        List<double[]> points = List.of(new double[] { 0, 0 }, new double[] { 3, 4 });
+        assertEquals(5.0, (double) totalDistance.invoke(app, points), 0.0001);
+
+        Method cargo = FXApp.class.getDeclaredMethod("createCargoNode", String.class);
+        cargo.setAccessible(true);
+        Node cargoNode = (Node) cargo.invoke(app, "iron");
+        assertNotNull(cargoNode);
+
+        Method accent = FXApp.class.getDeclaredMethod("cargoAccentColor", String.class);
+        accent.setAccessible(true);
+        Object color = accent.invoke(app, "iron");
+        assertNotNull(color);
+
+        Method unregister = FXApp.class.getDeclaredMethod(
+                "unregisterTransitAnimation", String.class, transitAnimationClass);
+        unregister.setAccessible(true);
+        unregister.invoke(app, key, animation);
+    }
+
+    @Test
+    void testTransitAnimationLifecycleAndRoadWaypoints() throws Exception {
+        String previous = System.getProperty("test.env");
+        System.clearProperty("test.env");
+        try {
+            FXApp app = new FXApp();
+            Pane mapPane = new Pane();
+            set(app, "mapPane", mapPane);
+            set(app, "buildingNodes", new HashMap<>());
+
+            MineBuilding a = new MineBuilding("A");
+            a.setLocation(0, 0);
+            FactoryBuilding b = new FactoryBuilding("B");
+            b.setLocation(2, 0);
+
+            Road road = new Road(1, 0);
+            road.addExit(2, 0);
+            set(app, "controller", new BackendRoadController(List.of(a, b), List.of(road), 1));
+
+            @SuppressWarnings("unchecked")
+            Map<String, Rectangle> nodes = (Map<String, Rectangle>) get(app, "buildingNodes");
+            nodes.put("A", new Rectangle(37, 37, 26, 26));
+            nodes.put("B", new Rectangle(137, 37, 26, 26));
+
+            Class<?> transitEventClass = Arrays.stream(FXApp.class.getDeclaredClasses())
+                    .filter(c -> "TransitEvent".equals(c.getSimpleName()))
+                    .findFirst()
+                    .orElseThrow();
+            var eventCtor = transitEventClass.getDeclaredConstructor(
+                    String.class, String.class, String.class, int.class);
+            eventCtor.setAccessible(true);
+            Object event = eventCtor.newInstance("iron", "A", "B", 1);
+
+            Method start = FXApp.class.getDeclaredMethod("startTransitAnimation", transitEventClass);
+            start.setAccessible(true);
+            start.invoke(app, event);
+
+            Method waypoints = FXApp.class.getDeclaredMethod(
+                    "buildTransitAnimationWaypoints", String.class, String.class);
+            waypoints.setAccessible(true);
+            @SuppressWarnings("unchecked")
+            List<double[]> roadPoints = (List<double[]>) waypoints.invoke(app, "A", "B");
+            assertTrue(roadPoints.size() >= 3);
+
+            Method markDelivered = FXApp.class.getDeclaredMethod("markTransitAnimationDelivered", transitEventClass);
+            markDelivered.setAccessible(true);
+            markDelivered.invoke(app, event);
+            markDelivered.invoke(app, event); // queue empty branch
+
+            Method findBuilding = FXApp.class.getDeclaredMethod("findBuildingByName", String.class);
+            findBuilding.setAccessible(true);
+            assertNull(findBuilding.invoke(app, "Missing"));
+            assertNotNull(findBuilding.invoke(app, "A"));
+
+            Method findPath = FXApp.class.getDeclaredMethod(
+                    "findTransitRoadPath", Building.class, Building.class, Map.class);
+            findPath.setAccessible(true);
+            @SuppressWarnings("unchecked")
+            List<int[]> path = (List<int[]>) findPath.invoke(app, a, b, Map.of("1,0", road));
+            assertFalse(path.isEmpty());
+
+            Method reconstruct = FXApp.class.getDeclaredMethod(
+                    "reconstructTransitRoadPath", String.class, Map.class);
+            reconstruct.setAccessible(true);
+            Map<String, String> prev = new HashMap<>();
+            prev.put("1,0", null);
+            @SuppressWarnings("unchecked")
+            List<int[]> reconstructed = (List<int[]>) reconstruct.invoke(app, "1,0", prev);
+            assertEquals(1, reconstructed.size());
+        } finally {
+            if (previous == null) {
+                System.clearProperty("test.env");
+            } else {
+                System.setProperty("test.env", previous);
+            }
+        }
+    }
+
+    @Test
+    void testHandleRealtimeRateSelectionWhileRunningUpdatesStatus() throws Exception {
+        FXApp app = new FXApp();
+        RecordingController controller =
+                new RecordingController(List.of(new MineBuilding("A"), new FactoryBuilding("B")));
+        set(app, "controller", controller);
+        set(app, "statusLabel", new Label());
+        set(app, "transportLabel", new Label("Transport: waiting for events"));
+        set(app, "constructionLabel", new Label("Construction: robots unavailable"));
+        set(app, "cycleLabel", new Label("Cycle: 0"));
+        Pane mapPane = new Pane();
+        set(app, "mapPane", mapPane);
+        set(app, "mapScrollPane", new ScrollPane(mapPane));
+        set(app, "buildingNodes", new HashMap<>());
+        set(app, "connections", new ArrayList<String[]>());
+        set(app, "realtimeRateBox", new ComboBox<String>());
+        set(app, "realtimeToggleBtn", new Button());
+        set(app, "realtimeRunning", Boolean.TRUE);
+
+        Method select = FXApp.class.getDeclaredMethod("handleRealtimeRateSelection", String.class);
+        select.setAccessible(true);
+        select.invoke(app, "7");
+
+        assertEquals(7, (int) get(app, "realtimeStepsPerSecond"));
+        assertEquals("Real-time rate updated to 7 step(s)/sec",
+                ((Label) get(app, "statusLabel")).getText());
+
+        Method stop = FXApp.class.getDeclaredMethod("stopRealtimeSimulation", boolean.class);
+        stop.setAccessible(true);
+        stop.invoke(app, false);
+    }
+
+    @Test
+    void testStartTransitAnimationEarlyReturnPaths() throws Exception {
+        FXApp app = new FXApp();
+        set(app, "mapPane", new Pane());
+        set(app, "buildingNodes", new HashMap<>());
+        set(app, "controller", new BackendRoadController(List.of(), List.of()));
+
+        Class<?> transitEventClass = Arrays.stream(FXApp.class.getDeclaredClasses())
+                .filter(c -> "TransitEvent".equals(c.getSimpleName()))
+                .findFirst()
+                .orElseThrow();
+        var eventCtor = transitEventClass.getDeclaredConstructor(
+                String.class, String.class, String.class, int.class);
+        eventCtor.setAccessible(true);
+        Object event = eventCtor.newInstance("iron", "A", "B", 1);
+
+        Method start = FXApp.class.getDeclaredMethod("startTransitAnimation", transitEventClass);
+        start.setAccessible(true);
+        // test.env is set in this class, so visualAnimationsEnabled() is false.
+        start.invoke(app, event);
+
+        // Enable animations but force waypoint/map guards.
+        String previous = System.getProperty("test.env");
+        System.clearProperty("test.env");
+        try {
+            set(app, "mapPane", null);
+            start.invoke(app, event);
+        } finally {
+            if (previous == null) {
+                System.clearProperty("test.env");
+            } else {
+                System.setProperty("test.env", previous);
+            }
+        }
+    }
+
+    @Test
+    void testUnregisterTransitAnimationRemovesQueuedEntry() throws Exception {
+        FXApp app = new FXApp();
+        Pane mapPane = new Pane();
+        set(app, "mapPane", mapPane);
+
+        Class<?> transitAnimationClass = Arrays.stream(FXApp.class.getDeclaredClasses())
+                .filter(c -> "TransitAnimation".equals(c.getSimpleName()))
+                .findFirst()
+                .orElseThrow();
+        var animCtor = transitAnimationClass.getDeclaredConstructor(Node.class, javafx.animation.Timeline.class);
+        animCtor.setAccessible(true);
+        Node node = new javafx.scene.Group();
+        javafx.animation.Timeline timeline = new javafx.animation.Timeline();
+        Object animation = animCtor.newInstance(node, timeline);
+        mapPane.getChildren().add(node);
+
+        @SuppressWarnings("unchecked")
+        Map<String, Deque<Object>> active = (Map<String, Deque<Object>>) get(app, "activeTransitAnimations");
+        String key = "iron|A|B";
+        Deque<Object> queue = new ArrayDeque<>();
+        queue.add(animation);
+        active.put(key, queue);
+
+        Method unregister = FXApp.class.getDeclaredMethod(
+                "unregisterTransitAnimation", String.class, transitAnimationClass);
+        unregister.setAccessible(true);
+        unregister.invoke(app, key, animation);
+
+        assertFalse(active.containsKey(key));
+        assertFalse(mapPane.getChildren().contains(node));
+    }
+
+    @Test
+    void testTransitWaypointFallbackBranches() throws Exception {
+        FXApp app = new FXApp();
+        Method waypoints = FXApp.class.getDeclaredMethod(
+                "buildTransitAnimationWaypoints", String.class, String.class);
+        waypoints.setAccessible(true);
+
+        // controller null / nodes missing branch
+        set(app, "controller", null);
+        set(app, "buildingNodes", new HashMap<>());
+        @SuppressWarnings("unchecked")
+        List<double[]> none = (List<double[]>) waypoints.invoke(app, "A", "B");
+        assertTrue(none.isEmpty());
+
+        MineBuilding a = new MineBuilding("A");
+        a.setLocation(0, 0);
+        FactoryBuilding b = new FactoryBuilding("B");
+        b.setLocation(2, 0);
+        Map<String, Rectangle> nodes = new HashMap<>();
+        nodes.put("A", new Rectangle(37, 37, 26, 26));
+        nodes.put("B", new Rectangle(137, 37, 26, 26));
+        set(app, "buildingNodes", nodes);
+
+        // latency <= 0 uses direct points
+        set(app, "controller", new BackendRoadController(List.of(a, b), List.of(), 0));
+        @SuppressWarnings("unchecked")
+        List<double[]> direct = (List<double[]>) waypoints.invoke(app, "A", "B");
+        assertEquals(2, direct.size());
+
+        // latency > 0 but no road path => direct points fallback
+        set(app, "controller", new BackendRoadController(List.of(a, b), List.of(), 2));
+        @SuppressWarnings("unchecked")
+        List<double[]> noRoadPath = (List<double[]>) waypoints.invoke(app, "A", "B");
+        assertEquals(2, noRoadPath.size());
+    }
+
+    @Test
+    void testFindBuildingAndTransitPathNoPathBranches() throws Exception {
+        FXApp app = new FXApp();
+        MineBuilding a = new MineBuilding("A");
+        a.setLocation(0, 0);
+        FactoryBuilding b = new FactoryBuilding("B");
+        b.setLocation(5, 5);
+        set(app, "controller", new BackendRoadController(List.of(a, b), List.of(), 1));
+
+        Method findBuilding = FXApp.class.getDeclaredMethod("findBuildingByName", String.class);
+        findBuilding.setAccessible(true);
+        assertNull(findBuilding.invoke(app, new Object[] { null }));
+        assertNull(findBuilding.invoke(app, "Missing"));
+
+        Method findPath = FXApp.class.getDeclaredMethod(
+                "findTransitRoadPath", Building.class, Building.class, Map.class);
+        findPath.setAccessible(true);
+        @SuppressWarnings("unchecked")
+        List<int[]> noPath = (List<int[]>) findPath.invoke(app, a, b, Map.of());
+        assertTrue(noPath.isEmpty());
+    }
+
+    @Test
+    void testBuildTransitAnimationWaypointsFallsBackWhenBuildingLookupFails() throws Exception {
+        FXApp app = new FXApp();
+        Method waypoints = FXApp.class.getDeclaredMethod(
+                "buildTransitAnimationWaypoints", String.class, String.class);
+        waypoints.setAccessible(true);
+
+        MineBuilding a = new MineBuilding("A");
+        a.setLocation(0, 0);
+        // Controller intentionally does not include "B" so findBuildingByName("B") returns null.
+        set(app, "controller", new BackendRoadController(List.of(a), List.of(), 2));
+
+        Map<String, Rectangle> nodes = new HashMap<>();
+        nodes.put("A", new Rectangle(37, 37, 26, 26));
+        nodes.put("B", new Rectangle(137, 37, 26, 26));
+        set(app, "buildingNodes", nodes);
+
+        @SuppressWarnings("unchecked")
+        List<double[]> fallback = (List<double[]>) waypoints.invoke(app, "A", "B");
+        assertEquals(2, fallback.size());
+    }
+
+    @Test
+    void testFindTransitRoadPathCoversQueueExpansionBranches() throws Exception {
+        FXApp app = new FXApp();
+        MineBuilding source = new MineBuilding("A");
+        source.setLocation(0, 0);
+        FactoryBuilding target = new FactoryBuilding("B");
+        target.setLocation(9, 9);
+
+        Method findPath = FXApp.class.getDeclaredMethod(
+                "findTransitRoadPath", Building.class, Building.class, Map.class);
+        findPath.setAccessible(true);
+
+        Road first = new Road(1, 0);
+        first.addExit(2, 0); // enqueue a second road key
+        Road second = new Road(2, 0);
+
+        // Custom map: contains "2,0", but get("2,0") returns null to hit the road==null branch.
+        Map<String, Road> weirdRoadMap = new HashMap<>() {
+            @Override
+            public boolean containsKey(Object key) {
+                return "1,0".equals(key) || "2,0".equals(key);
+            }
+
+            @Override
+            public Road get(Object key) {
+                if ("1,0".equals(key)) {
+                    return first;
+                }
+                if ("2,0".equals(key)) {
+                    return null;
+                }
+                return null;
+            }
+        };
+        weirdRoadMap.put("1,0", first);
+        weirdRoadMap.put("2,0", second);
+
+        @SuppressWarnings("unchecked")
+        List<int[]> path = (List<int[]>) findPath.invoke(app, source, target, weirdRoadMap);
+        assertTrue(path.isEmpty());
+    }
 }
