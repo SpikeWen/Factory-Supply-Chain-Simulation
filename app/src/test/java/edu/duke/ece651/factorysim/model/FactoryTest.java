@@ -399,6 +399,22 @@ class FactoryTest {
     assertTrue(buf.toString().contains("Selecting H1"));
   }
 
+  /** Covers Factory lines 51-58: canAcceptAnyRequest returns false when all sources unavailable. */
+  @Test
+  void testCanAcceptAnyRequestReturnsFalseWhenAllSourcesUnavailable() {
+    // Mark ironMine under construction → handleFactory's only source can't accept iron
+    // → canAcceptRequest("handle") = false → canAcceptAnyRequest() loops through all
+    //   recipes, all fail, returns false at line 58
+    ironMine.markUnderConstruction(Map.of("coal", 1));
+    assertFalse(handleFactory.isViable());
+  }
+
+  /** Covers Factory lines 54-55: canAcceptAnyRequest returns true as soon as one recipe is viable. */
+  @Test
+  void testCanAcceptAnyRequestReturnsTrueWhenRecipeIsViable() {
+    assertTrue(handleFactory.isViable());
+  }
+
   @Test
   void testProcessRequestRejectedWhenPendingRemoval() {
     handleFactory.markPendingRemoval();
@@ -458,5 +474,33 @@ class FactoryTest {
     assertEquals(0, orphanFactory.getQueueSize());
     assertFalse(text.contains("[Orphan:solidIron:0] For ingredient iron"));
     assertFalse(text.contains("Selecting "));
+  }
+
+  /** A test helper that bypasses pre-check viability to hit the null-source guard in Factory.processRequest. */
+  static class GuardBypassFactory extends Factory {
+    GuardBypassFactory(String name, FactoryType type, List<Building> sources, Map<String, Recipe> recipeRegistry) {
+      super(name, type, sources, recipeRegistry);
+    }
+
+    @Override
+    public boolean canAcceptRequest(String itemName) {
+      return true;
+    }
+  }
+
+  /** Covers Factory lines 140-141: processRequest returns early when source selection yields null. */
+  @Test
+  void testProcessRequestReturnsWhenNoSourceSelected() {
+    Recipe needsIron = new Recipe("tool", Map.of("iron", 1), 1);
+    Map<String, Recipe> localRegistry = new HashMap<>();
+    localRegistry.put("tool", needsIron);
+    FactoryType type = new FactoryType("ToolType", List.of("tool"));
+    Factory noSourceFactory = new GuardBypassFactory("NoSrc", type, List.of(), localRegistry);
+
+    int[] counter = {0};
+    noSourceFactory.processRequest("tool", null, counter, 0, 0, out);
+
+    assertEquals(1, counter[0]);
+    assertEquals(1, noSourceFactory.getQueueSize());
   }
 }

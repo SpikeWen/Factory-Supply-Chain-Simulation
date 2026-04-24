@@ -220,6 +220,19 @@ class MineTest {
         assertSame(previous, ironMine.currentWork);
     }
 
+    /** Covers Mine line 39 true branch: canAcceptAnyRequest returns true when mine is operational. */
+    @Test
+    void testMineIsViableWhenOperational() {
+        assertTrue(ironMine.isViable());
+    }
+
+    /** Covers Mine line 39 false branch: canAcceptAnyRequest returns false when pending removal. */
+    @Test
+    void testMineIsNotViableWhenPendingRemoval() {
+        ironMine.markPendingRemoval();
+        assertFalse(ironMine.isViable()); // canAcceptAnyRequest() → !false && !true → false
+    }
+
     @Test
     void testGetReadyOrderReportsSkipsActiveOrder() {
         int[] counter = { 0 };
